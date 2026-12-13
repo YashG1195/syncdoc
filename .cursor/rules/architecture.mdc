@@ -1,0 +1,22 @@
+---
+description: SyncDoc architecture, stack, and project-wide conventions
+alwaysApply: true
+---
+
+# SyncDoc
+
+Collaborative document editor. Monorepo: `/server` (Node.js, Express, Mongoose, Socket.io, Yjs) and `/client` (React + Vite).
+
+## Document model
+
+- Block-based AST. Each block is a node: `paragraph`, `heading`, `codeBlock`, or `list`, with a unique `id`.
+- Real-time source of truth is Yjs (CRDT): `Y.Array` named `blocks` of block `Y.Map`s. Each map has a `Y.Text` field `content`.
+- MongoDB stores the AST as a structured projection of Yjs state, plus the Yjs binary update for reload.
+
+## Engineering rules
+
+- Use `async/await` everywhere (no raw Promise chains).
+- HTTP APIs are JSON only.
+- Secrets live in `.env` (never commit `.env`; keep `.env.example`).
+- Keep folders modular: routes, controllers, models, socket handlers, components.
+- When adding or changing code, give complete files and a brief explanation of what each does.

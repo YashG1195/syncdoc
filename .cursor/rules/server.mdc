@@ -1,0 +1,14 @@
+---
+description: Express, Mongoose, Socket.io, and Yjs server conventions
+globs: server/**/*.js
+alwaysApply: false
+---
+
+# Server
+
+- Entry: `server/src/index.js` boots HTTP + Socket.io. Express app lives in `app.js`.
+- Routes only wire paths; logic belongs in controllers. Socket rooms belong in `socket/`.
+- All handlers are `async`. Respond with JSON (`{ data }` or `{ error }`).
+- Auth: JWT from `Authorization: Bearer` on HTTP; same token on socket handshake `auth.token`.
+- Yjs: one in-memory `Y.Doc` per document room. Persist `Y.encodeStateAsUpdate` to `Document.yjsState` and `yDocToAst` to `Document.ast`.
+- Do not put secrets in source; read `process.env` via `config/env.js`.
