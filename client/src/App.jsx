@@ -17,8 +17,9 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/" element={<Navigate to="/documents" replace />} />
       <Route
-        path="/"
+        path="/documents"
         element={
           <Private>
             <Dashboard />
@@ -26,7 +27,7 @@ export default function App() {
         }
       />
       <Route
-        path="/d/:id"
+        path="/documents/:id"
         element={
           <Private>
             <Editor />

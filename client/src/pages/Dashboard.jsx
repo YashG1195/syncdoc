@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { api } from '../api/client.js';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import api from '../services/api.js';
 
 export function Dashboard() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [docs, setDocs] = useState([]);
   const [error, setError] = useState('');
 
   async function load() {
-    const data = await api('/api/documents');
+    const data = await api.get('/documents');
     setDocs(data.documents);
   }
 
@@ -20,15 +21,15 @@ export function Dashboard() {
   async function createDoc() {
     setError('');
     try {
-      const data = await api('/api/documents', { method: 'POST', body: { title: 'Untitled' } });
-      window.location.href = `/d/${data.document.id}`;
+      const data = await api.post('/documents', { title: 'Untitled' });
+      navigate(`/documents/${data.document.id}`);
     } catch (err) {
       setError(err.message);
     }
   }
 
   async function remove(id) {
-    await api(`/api/documents/${id}`, { method: 'DELETE' });
+    await api.delete(`/documents/${id}`);
     await load();
   }
 
@@ -55,7 +56,7 @@ export function Dashboard() {
       <ul className="doc-list">
         {docs.map((d) => (
           <li key={d.id}>
-            <Link to={`/d/${d.id}`}>
+            <Link to={`/documents/${d.id}`}>
               <strong>{d.title}</strong>
               <span>{new Date(d.updatedAt).toLocaleString()}</span>
             </Link>

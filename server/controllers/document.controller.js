@@ -1,5 +1,5 @@
-import { Document } from '../models/Document.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { Document } from '../models/Document.js';
 import { createEmptyYDoc, encodeYDoc, yDocToAst } from '../utils/ast.js';
 
 function canAccess(doc, userId) {

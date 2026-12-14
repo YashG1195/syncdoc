@@ -1,8 +1,8 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
-import { User } from '../models/User.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { User } from '../models/User.js';
+import { env } from '../utils/env.js';
 
 function signToken(user) {
   return jwt.sign({ sub: user._id.toString() }, env.jwtSecret, { expiresIn: '7d' });

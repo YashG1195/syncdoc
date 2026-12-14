@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Client
 
-- Vite + React. Pages in `src/pages`, UI in `src/components`, Yjs wiring in `src/socket` and `src/hooks`.
-- Editor blocks bind to `Y.Text` (character-level), not last-write-wins full-string replace when a prefix/suffix diff is possible.
-- Talk to the API with JSON (`src/api/client.js`). Store the JWT in memory + `localStorage`.
-- Functional components only. Extract hooks for Yjs and auth. Keep block types in `components/blocks`.
+- Vite + React. Folders: `pages/`, `components/`, `hooks/`, `services/`, `context/`.
+- Routes: `/login`, `/documents`, `/documents/:id`.
+- HTTP via axios in `services/api.js`: `baseURL` from `VITE_API_URL`, JWT on `Authorization`.
+- Editor blocks bind to `Y.Text` with prefix/suffix diffs. Functional components only.

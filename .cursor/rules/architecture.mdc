@@ -18,5 +18,6 @@ Collaborative document editor. Monorepo: `/server` (Node.js, Express, Mongoose, 
 - Use `async/await` everywhere (no raw Promise chains).
 - HTTP APIs are JSON only.
 - Secrets live in `.env` (never commit `.env`; keep `.env.example`).
-- Keep folders modular: routes, controllers, models, socket handlers, components.
+- Keep folders modular: server `models/ routes/ controllers/ middleware/ sockets/ utils/`; client `pages/ components/ hooks/ services/ context/`.
 - When adding or changing code, give complete files and a brief explanation of what each does.
+- After each finished task, commit and push to https://github.com/YashG1195/syncdoc.git (never commit `.env`).

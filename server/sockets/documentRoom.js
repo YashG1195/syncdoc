@@ -28,9 +28,6 @@ async function loadRoom(docId) {
     const doc = await Document.findById(docId);
     if (!doc) throw Object.assign(new Error('Document not found'), { status: 404 });
     room.ydoc = yDocFromState(doc.yjsState);
-    if (room.ydoc.getArray('blocks').length === 0 && doc.ast?.length) {
-      // empty CRDT but AST exists — still a valid empty doc
-    }
   })();
 
   try {

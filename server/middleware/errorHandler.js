@@ -1,3 +1,9 @@
+export function notFound(req, _res, next) {
+  const err = new Error(`Not found: ${req.method} ${req.originalUrl}`);
+  err.status = 404;
+  next(err);
+}
+
 export function errorHandler(err, _req, res, _next) {
   console.error(err);
   const status = err.status || 500;

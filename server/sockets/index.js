@@ -1,7 +1,7 @@
 import { Server } from 'socket.io';
-import { env } from '../config/env.js';
 import { userFromToken } from '../middleware/auth.js';
 import { Document } from '../models/Document.js';
+import { env } from '../utils/env.js';
 import { canAccessDocument, joinDocumentRoom } from './documentRoom.js';
 
 export function attachSocket(httpServer) {

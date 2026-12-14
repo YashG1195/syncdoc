@@ -1,9 +1,9 @@
 import { io } from 'socket.io-client';
 import * as Y from 'yjs';
-import { getToken } from '../api/client.js';
+import { getSocketUrl, getToken } from '../services/api.js';
 
 export function connectYjs(documentId, ydoc, { onAwareness, onMeta } = {}) {
-  const socket = io({
+  const socket = io(getSocketUrl(), {
     auth: { token: getToken() },
     transports: ['websocket'],
   });

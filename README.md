@@ -2,16 +2,15 @@
 
 Collaborative, block-based document editor. Monorepo:
 
-- `/server` — Node.js, Express, Mongoose, Socket.io, Yjs
-- `/client` — React + Vite
-
-Documents are an AST of blocks (`paragraph`, `heading`, `codeBlock`, `list`). Real-time sync uses Yjs: a `Y.Array` of block `Y.Map`s, each with a `Y.Text` content field. MongoDB stores the Yjs binary state plus a structured AST projection.
+- `/server` — Express, Mongoose, dotenv, cors, nodemon, Socket.io, Yjs
+- `/client` — Vite + React, react-router-dom, axios
 
 ## Setup
 
-1. Copy env values into `server/.env` (see `.env.example`).
-2. Start MongoDB locally.
-3. Install and run:
+1. Copy `server/.env.example` → `server/.env` (`MONGO_URI`, `JWT_SECRET`, `PORT`).
+2. Copy `client/.env.example` → `client/.env` (`VITE_API_URL`).
+3. Start MongoDB.
+4. Install and run:
 
 ```bash
 npm install
@@ -19,25 +18,24 @@ npm run install:all
 npm run dev
 ```
 
-- API / sockets: `http://localhost:5000`
-- Client: `http://localhost:5173`
-
-Register an account, create a document, then open the same URL in another browser to collaborate.
+- API / sockets: `http://localhost:5000` (`GET /api/health`)
+- Client: `http://localhost:5173` — `/login`, `/documents`, `/documents/:id`
 
 ## Layout
 
 ```
-server/src/
-  routes/        HTTP routers (JSON only)
-  controllers/   async/await request handlers
-  models/        Mongoose schemas
-  socket/        Yjs room + awareness handlers
-  middleware/
-  utils/
+server/
+  index.js
+  models/
+  routes/          includes /api/health
+  controllers/
+  middleware/      auth + global error handler
+  sockets/
+  utils/           env, Mongo helper, Yjs AST
 client/src/
   pages/
-  components/    editor, blocks, chrome
-  context/
+  components/
   hooks/
-  socket/
+  services/        axios instance
+  context/
 ```

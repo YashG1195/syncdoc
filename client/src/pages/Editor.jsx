@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import * as Y from 'yjs';
-import { api } from '../api/client.js';
 import { BlockList } from '../components/BlockList.jsx';
 import { Presence } from '../components/Presence.jsx';
 import { Toolbar } from '../components/Toolbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import api from '../services/api.js';
 import { connectYjs } from '../socket/yjsProvider.js';
 
 function createBlock(type) {
@@ -74,7 +74,7 @@ export function Editor() {
 
   async function saveTitle() {
     try {
-      await api(`/api/documents/${id}`, { method: 'PATCH', body: { title } });
+      await api.patch(`/documents/${id}`, { title });
     } catch (err) {
       setError(err.message);
     }
@@ -83,7 +83,7 @@ export function Editor() {
   return (
     <main className="editor-page">
       <header className="editor-head">
-        <Link to="/" className="back">
+        <Link to="/documents" className="back">
           ← Library
         </Link>
         <Presence peers={peers} self={user} />

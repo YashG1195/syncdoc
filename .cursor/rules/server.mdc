@@ -6,9 +6,9 @@ alwaysApply: false
 
 # Server
 
-- Entry: `server/src/index.js` boots HTTP + Socket.io. Express app lives in `app.js`.
-- Routes only wire paths; logic belongs in controllers. Socket rooms belong in `socket/`.
-- All handlers are `async`. Respond with JSON (`{ data }` or `{ error }`).
-- Auth: JWT from `Authorization: Bearer` on HTTP; same token on socket handshake `auth.token`.
-- Yjs: one in-memory `Y.Doc` per document room. Persist `Y.encodeStateAsUpdate` to `Document.yjsState` and `yDocToAst` to `Document.ast`.
-- Do not put secrets in source; read `process.env` via `config/env.js`.
+- Entry: `server/index.js` (Express + Socket.io). Folders: `models/`, `routes/`, `controllers/`, `middleware/`, `sockets/`, `utils/`.
+- Dev with nodemon. Load `MONGO_URI`, `JWT_SECRET`, `PORT` from `.env` via dotenv.
+- `GET /api/health` is JSON. Mongo helper: `utils/db.js`. Global errors: `middleware/errorHandler.js`.
+- Routes wire paths; logic lives in controllers. All handlers are `async`. JSON `{ data }` or `{ error }`.
+- Auth: JWT `Authorization: Bearer` on HTTP; same token on socket handshake `auth.token`.
+- Yjs: one in-memory `Y.Doc` per document room. Persist binary + AST projection.

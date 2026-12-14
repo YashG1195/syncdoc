@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { api, getToken, setToken } from '../api/client.js';
+import api, { getToken, setToken } from '../services/api.js';
 
 const AuthContext = createContext(null);
 
@@ -15,7 +15,7 @@ export function AuthProvider({ children }) {
         return;
       }
       try {
-        const data = await api('/api/auth/me');
+        const data = await api.get('/auth/me');
         setUser(data.user);
       } catch {
         setToken(null);
@@ -31,15 +31,12 @@ export function AuthProvider({ children }) {
       user,
       ready,
       async login(email, password) {
-        const data = await api('/api/auth/login', { method: 'POST', body: { email, password } });
+        const data = await api.post('/auth/login', { email, password });
         setToken(data.token);
         setUser(data.user);
       },
       async register(name, email, password) {
-        const data = await api('/api/auth/register', {
-          method: 'POST',
-          body: { name, email, password },
-        });
+        const data = await api.post('/auth/register', { name, email, password });
         setToken(data.token);
         setUser(data.user);
       },

@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
 import { User } from '../models/User.js';
+import { env } from '../utils/env.js';
 
 export async function requireAuth(req, res, next) {
   try {
