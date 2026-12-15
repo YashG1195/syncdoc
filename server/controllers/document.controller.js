@@ -1,6 +1,7 @@
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { Document } from '../models/Document.js';
 import { createEmptyYDoc, encodeYDoc, yDocToAst } from '../utils/ast.js';
+import { createBlockId } from '../utils/ids.js';
 
 function canAccess(doc, userId) {
   const id = userId.toString();
@@ -25,7 +26,17 @@ export const createDocument = asyncHandler(async (req, res) => {
   const doc = await Document.create({
     title,
     owner: req.user._id,
-    ast: yDocToAst(ydoc),
+    root: {
+      id: createBlockId(),
+      type: 'list',
+      content: '',
+      attrs: { ordered: false, documentRoot: true },
+      children: yDocToAst(ydoc).map(({ level, language, ordered, ...block }) => ({
+        ...block,
+        attrs: { ...(level === undefined ? {} : { level }), ...(language === undefined ? {} : { language }), ...(ordered === undefined ? {} : { ordered }) },
+        children: [],
+      })),
+    },
     yjsState: encodeYDoc(ydoc),
   });
   ydoc.destroy();

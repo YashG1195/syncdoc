@@ -1,5 +1,5 @@
-import { nanoid } from 'nanoid';
+import { randomUUID } from 'node:crypto';
 
 export function createBlockId() {
-  return nanoid(12);
+  return randomUUID();
 }
