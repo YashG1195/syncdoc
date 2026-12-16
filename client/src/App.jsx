@@ -4,6 +4,7 @@ import { Dashboard } from './pages/Dashboard.jsx';
 import { Editor } from './pages/Editor.jsx';
 import { Login } from './pages/Login.jsx';
 import { Register } from './pages/Register.jsx';
+import { SampleAst } from './pages/SampleAst.jsx';
 
 function Private({ children }) {
   const { user, ready } = useAuth();
@@ -17,6 +18,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/sample-ast" element={<SampleAst />} />
       <Route path="/" element={<Navigate to="/documents" replace />} />
       <Route
         path="/documents"
