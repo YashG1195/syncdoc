@@ -9,15 +9,61 @@ function canAccess(doc, userId) {
   return doc.collaborators.some((c) => c.toString() === id);
 }
 
+function parsePositiveInteger(value, fallback, field, max = Number.MAX_SAFE_INTEGER) {
+  if (value === undefined) return fallback;
+  if (!/^\d+$/.test(value)) {
+    const error = new Error(`${field} must be a positive integer`);
+    error.status = 400;
+    throw error;
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    const error = new Error(`${field} must be a positive integer`);
+    error.status = 400;
+    throw error;
+  }
+  return Math.min(parsed, max);
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export const listDocuments = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const docs = await Document.find({
-    $or: [{ owner: userId }, { collaborators: userId }],
-  })
-    .sort({ updatedAt: -1 })
-    .select('-yjsState');
+  const page = parsePositiveInteger(req.query.page, 1, 'page');
+  const limit = parsePositiveInteger(req.query.limit, 10, 'limit', 100);
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  if (search.length > 100) {
+    return res.status(400).json({ error: 'search must be 100 characters or fewer' });
+  }
 
-  res.json({ data: { documents: docs.map((d) => d.toJSON()) } });
+  const filter = {
+    $or: [{ owner: userId }, { collaborators: userId }],
+  };
+  if (search) filter.title = { $regex: escapeRegex(search), $options: 'i' };
+
+  const skip = (page - 1) * limit;
+  const [docs, total] = await Promise.all([
+    Document.find(filter)
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .select('-yjsState'),
+    Document.countDocuments(filter),
+  ]);
+
+  res.json({
+    data: {
+      documents: docs.map((d) => d.toJSON()),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    },
+  });
 });
 
 export const createDocument = asyncHandler(async (req, res) => {
