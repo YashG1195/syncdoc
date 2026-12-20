@@ -44,15 +44,17 @@ function scheduleSave(docId) {
   if (room.saveTimer) clearTimeout(room.saveTimer);
   room.saveTimer = setTimeout(() => {
     persistRoom(docId).catch((err) => console.error('persist failed', err));
-  }, 800);
+  }, 2000);
 }
 
 async function persistRoom(docId) {
   const room = rooms.get(docId);
   if (!room?.ydoc) return;
-  const ast = yDocToAst(room.ydoc);
-  const yjsState = encodeYDoc(room.ydoc);
-  await Document.findByIdAndUpdate(docId, { ast, yjsState });
+  const doc = await Document.findById(docId);
+  if (!doc) return;
+  doc.yjsState = encodeYDoc(room.ydoc);
+  doc.root = yDocToAst(room.ydoc);
+  await doc.save();
 }
 
 export async function joinDocumentRoom(socket, docId) {

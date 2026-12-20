@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 
 export function useYArray(yarray) {
-  const [items, setItems] = useState(() => yarray?.toArray() ?? []);
+  const [state, setState] = useState(() => ({ yarray, items: yarray?.toArray() ?? [] }));
 
   useEffect(() => {
     if (!yarray) return undefined;
-    const refresh = () => setItems(yarray.toArray());
+    const refresh = () => setState({ yarray, items: yarray.toArray() });
     refresh();
     yarray.observe(refresh);
     return () => yarray.unobserve(refresh);
   }, [yarray]);
 
-  return items;
+  return state.yarray === yarray ? state.items : yarray?.toArray() ?? [];
 }

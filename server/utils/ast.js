@@ -33,18 +33,51 @@ export function createBlockMap(type, attrs = {}) {
 
 export function yDocToAst(ydoc) {
   const blocks = ydoc.getArray('blocks');
-  return blocks.toArray().map((map) => {
+  const children = blocks.toArray().map((map) => {
     const type = map.get('type');
-    const node = {
+    const attrs = {};
+    if (type === 'heading') attrs.level = map.get('level') ?? 2;
+    if (type === 'codeBlock') attrs.language = map.get('language') ?? 'javascript';
+    if (type === 'list') attrs.ordered = Boolean(map.get('ordered'));
+    return {
       id: map.get('id'),
       type,
       content: map.get('content')?.toString() ?? '',
+      attrs,
+      children: [],
     };
-    if (type === 'heading') node.level = map.get('level') ?? 2;
-    if (type === 'codeBlock') node.language = map.get('language') ?? 'javascript';
-    if (type === 'list') node.ordered = Boolean(map.get('ordered'));
-    return node;
   });
+
+  return {
+    id: createBlockId(),
+    type: 'list',
+    content: '',
+    attrs: { documentRoot: true },
+    children,
+  };
+}
+
+export function astToYjs(root, ydoc = new Y.Doc()) {
+  const blocks = ydoc.getArray('blocks');
+  const children = root?.attrs?.documentRoot ? root.children ?? [] : [root].filter(Boolean);
+  ydoc.transact(() => {
+    if (blocks.length) blocks.delete(0, blocks.length);
+    const maps = children.map((node) => {
+      const map = new Y.Map();
+      map.set('id', node.id || createBlockId());
+      map.set('type', node.type);
+      const text = new Y.Text();
+      if (node.content) text.insert(0, node.content);
+      map.set('content', text);
+      const attrs = node.attrs ?? {};
+      if (node.type === 'heading') map.set('level', attrs.level ?? 2);
+      if (node.type === 'codeBlock') map.set('language', attrs.language ?? 'javascript');
+      if (node.type === 'list') map.set('ordered', Boolean(attrs.ordered));
+      return map;
+    });
+    if (maps.length) blocks.push(maps);
+  });
+  return ydoc;
 }
 
 export function yDocFromState(state) {
