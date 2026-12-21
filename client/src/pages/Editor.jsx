@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import * as Y from 'yjs';
 import { BlockList } from '../components/BlockList.jsx';
 import { Presence } from '../components/Presence.jsx';
 import { Toolbar } from '../components/Toolbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useYjsDocument } from '../hooks/useYjsDocument.js';
 import api from '../services/api.js';
-import { connectYjs } from '../socket/yjsProvider.js';
 
 function createBlock(type) {
   const map = new Y.Map();
@@ -22,47 +22,43 @@ function createBlock(type) {
 export function Editor() {
   const { id } = useParams();
   const { user } = useAuth();
-  const [ydoc, setYdoc] = useState(null);
-  const [blocks, setBlocks] = useState(null);
   const [title, setTitle] = useState('Untitled');
   const [error, setError] = useState('');
   const [peers, setPeers] = useState([]);
+  const peersMapRef = useRef(new Map());
+
+  const handleMeta = useCallback((meta) => {
+    if (meta?.document?.title) setTitle(meta.document.title);
+  }, []);
+
+  const handleAwareness = useCallback((kind, payload) => {
+    if (kind === 'leave') {
+      peersMapRef.current.delete(payload.clientId);
+    } else if (payload?.name) {
+      peersMapRef.current.set(payload.clientId, { id: payload.clientId, name: payload.name });
+    }
+    setPeers([...peersMapRef.current.values()]);
+  }, []);
+
+  const { ydoc, connected, error: syncError, sendAwareness } = useYjsDocument(id, {
+    onMeta: handleMeta,
+    onAwareness: handleAwareness,
+  });
+
+  const blocks = useMemo(() => (ydoc ? ydoc.getArray('blocks') : null), [ydoc]);
 
   useEffect(() => {
-    const doc = new Y.Doc();
-    const yarray = doc.getArray('blocks');
-    setYdoc(doc);
-    setBlocks(yarray);
+    peersMapRef.current.clear();
     setPeers([]);
+  }, [id]);
 
-    const peersMap = new Map();
-    const provider = connectYjs(id, doc, {
-      onMeta: (meta) => {
-        if (meta?.document?.title) setTitle(meta.document.title);
-      },
-      onAwareness: (kind, payload) => {
-        if (kind === 'leave') {
-          peersMap.delete(payload.clientId);
-        } else if (payload?.name) {
-          peersMap.set(payload.clientId, { id: payload.clientId, name: payload.name });
-        }
-        setPeers([...peersMap.values()]);
-      },
-    });
+  useEffect(() => {
+    if (connected) {
+      sendAwareness({ name: user?.name });
+    }
+  }, [connected, sendAwareness, user?.name]);
 
-    provider.ready
-      .then(() => {
-        provider.sendAwareness({ name: user?.name });
-      })
-      .catch((err) => setError(err.message));
-
-    return () => {
-      provider.destroy();
-      doc.destroy();
-      setYdoc(null);
-      setBlocks(null);
-    };
-  }, [id, user?.name]);
+  const displayError = error || syncError?.message || '';
 
   function addBlock(type) {
     blocks?.push([createBlock(type)]);
@@ -88,7 +84,7 @@ export function Editor() {
         </Link>
         <Presence peers={peers} self={user} />
       </header>
-      {error ? <p className="error pad">{error}</p> : null}
+      {displayError ? <p className="error pad">{displayError}</p> : null}
       <article className="paper">
         <Toolbar title={title} onTitle={setTitle} onSaveTitle={saveTitle} onAdd={addBlock} />
         {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} /> : <p>Connecting…</p>}

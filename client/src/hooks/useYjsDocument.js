@@ -1,28 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { connectYjs } from '../socket/yjsProvider.js';
 
-export function useYjsDocument(docId) {
+export function useYjsDocument(docId, { onAwareness, onMeta } = {}) {
   const [ydoc, setYdoc] = useState(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
+  const providerRef = useRef(null);
+  const callbacksRef = useRef({ onAwareness, onMeta });
+  callbacksRef.current = { onAwareness, onMeta };
 
   useEffect(() => {
-    if (!docId) return;
-    const doc = new Y.Doc();
-    const provider = connectYjs(docId, doc);
+    if (!docId) return undefined;
     let active = true;
+    const doc = new Y.Doc();
     setYdoc(doc);
     setConnected(false);
     setError(null);
-    const onDisconnect = () => { if (active) setConnected(false); };
-    provider.socket.on('disconnect', onDisconnect);
-    provider.ready.then(() => {
-      if (active) setConnected(provider.socket.connected);
-    }).catch((err) => { if (active) setError(err); });
+
+    const provider = connectYjs(docId, doc, {
+      onMeta: (data) => {
+        if (active) callbacksRef.current.onMeta?.(data);
+      },
+      onAwareness: (kind, payload) => {
+        if (active) callbacksRef.current.onAwareness?.(kind, payload);
+      },
+      onStatus: (isConnected) => {
+        if (active) {
+          setConnected(isConnected);
+          if (isConnected) setError(null);
+        }
+      },
+      onError: (err) => {
+        if (active) setError(err);
+      },
+    });
+    providerRef.current = provider;
+
+    provider.ready.catch((err) => {
+      if (active) setError(err);
+    });
+
     return () => {
       active = false;
-      provider.socket.off('disconnect', onDisconnect);
+      providerRef.current = null;
       provider.destroy();
       doc.destroy();
       setYdoc(null);
@@ -30,5 +51,9 @@ export function useYjsDocument(docId) {
     };
   }, [docId]);
 
-  return { ydoc, connected, error };
+  const sendAwareness = useCallback((payload) => {
+    providerRef.current?.sendAwareness(payload);
+  }, []);
+
+  return { ydoc, connected, error, sendAwareness };
 }

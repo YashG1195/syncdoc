@@ -16,6 +16,15 @@ function getOrCreateRoom(docId) {
   return rooms.get(docId);
 }
 
+function toUint8Array(payload) {
+  if (payload instanceof Uint8Array) return payload;
+  if (payload instanceof ArrayBuffer) return new Uint8Array(payload);
+  if (ArrayBuffer.isView(payload)) {
+    return new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength);
+  }
+  return new Uint8Array(payload);
+}
+
 async function loadRoom(docId) {
   const room = getOrCreateRoom(docId);
   if (room.ydoc) return room;
@@ -27,7 +36,14 @@ async function loadRoom(docId) {
   room.loading = (async () => {
     const doc = await Document.findById(docId);
     if (!doc) throw Object.assign(new Error('Document not found'), { status: 404 });
-    room.ydoc = yDocFromState(doc.yjsState);
+    const ydoc = yDocFromState(doc.yjsState);
+    ydoc.on('update', (update, origin) => {
+      if (origin && typeof origin.to === 'function') {
+        origin.to(docId).emit('yjs:update', Buffer.from(update));
+      }
+      scheduleSave(docId);
+    });
+    room.ydoc = ydoc;
   })();
 
   try {
@@ -57,39 +73,90 @@ async function persistRoom(docId) {
   await doc.save();
 }
 
+async function leaveDocumentRoom(socket, docId) {
+  const room = rooms.get(docId);
+  if (!room) return;
+  socket.leave(docId);
+  room.sockets.delete(socket);
+  socket.to(docId).emit('awareness:leave', { clientId: socket.id });
+  if (room.sockets.size === 0) {
+    if (room.saveTimer) clearTimeout(room.saveTimer);
+    await persistRoom(docId);
+    room.ydoc?.destroy();
+    rooms.delete(docId);
+  }
+}
+
 export async function joinDocumentRoom(socket, docId) {
+  const prevDocId = socket.data?.docId;
+  if (prevDocId && prevDocId !== docId) {
+    await leaveDocumentRoom(socket, prevDocId);
+  }
+
   const room = await loadRoom(docId);
   socket.join(docId);
   room.sockets.add(socket);
+  socket.data = { ...socket.data, docId };
 
-  const state = Y.encodeStateAsUpdate(room.ydoc);
-  socket.emit('yjs:sync', Buffer.from(state));
+  // Yjs sync step 1: send server's state vector so client can return any missing updates
+  const stateVector = Y.encodeStateVector(room.ydoc);
+  socket.emit('yjs:sync-step1', Buffer.from(stateVector));
 
-  socket.on('yjs:update', (payload) => {
-    try {
-      const update = payload instanceof ArrayBuffer ? new Uint8Array(payload) : new Uint8Array(payload);
-      Y.applyUpdate(room.ydoc, update);
-      socket.to(docId).emit('yjs:update', Buffer.from(update));
-      scheduleSave(docId);
-    } catch (err) {
-      console.error('yjs:update', err);
-    }
-  });
+  if (!socket.data.yjsHandlersAttached) {
+    socket.data.yjsHandlersAttached = true;
 
-  socket.on('awareness:update', (payload) => {
-    socket.to(docId).emit('awareness:update', { clientId: socket.id, ...payload });
-  });
+    socket.on('yjs:sync-step1', (payload) => {
+      try {
+        const activeDocId = socket.data?.docId;
+        const activeRoom = activeDocId ? rooms.get(activeDocId) : null;
+        if (!activeRoom?.ydoc) return;
+        const clientVector = toUint8Array(payload);
+        const diff = Y.encodeStateAsUpdate(activeRoom.ydoc, clientVector);
+        socket.emit('yjs:sync-step2', Buffer.from(diff));
+      } catch (err) {
+        console.error('yjs:sync-step1', err);
+      }
+    });
 
-  socket.on('disconnect', async () => {
-    room.sockets.delete(socket);
-    socket.to(docId).emit('awareness:leave', { clientId: socket.id });
-    if (room.sockets.size === 0) {
-      if (room.saveTimer) clearTimeout(room.saveTimer);
-      await persistRoom(docId);
-      room.ydoc?.destroy();
-      rooms.delete(docId);
-    }
-  });
+    socket.on('yjs:sync-step2', (payload) => {
+      try {
+        const activeDocId = socket.data?.docId;
+        const activeRoom = activeDocId ? rooms.get(activeDocId) : null;
+        if (!activeRoom?.ydoc) return;
+        const update = toUint8Array(payload);
+        if (update.byteLength > 0) {
+          Y.applyUpdate(activeRoom.ydoc, update, socket);
+        }
+      } catch (err) {
+        console.error('yjs:sync-step2', err);
+      }
+    });
+
+    socket.on('yjs:update', (payload) => {
+      try {
+        const activeDocId = socket.data?.docId;
+        const activeRoom = activeDocId ? rooms.get(activeDocId) : null;
+        if (!activeRoom?.ydoc) return;
+        const update = toUint8Array(payload);
+        Y.applyUpdate(activeRoom.ydoc, update, socket);
+      } catch (err) {
+        console.error('yjs:update', err);
+      }
+    });
+
+    socket.on('awareness:update', (payload) => {
+      const activeDocId = socket.data?.docId;
+      if (!activeDocId) return;
+      socket.to(activeDocId).emit('awareness:update', { clientId: socket.id, ...payload });
+    });
+
+    socket.on('disconnect', async () => {
+      const activeDocId = socket.data?.docId;
+      if (activeDocId) {
+        await leaveDocumentRoom(socket, activeDocId);
+      }
+    });
+  }
 }
 
 export function canAccessDocument(doc, userId) {

@@ -11,7 +11,9 @@ export function attachSocket(httpServer) {
 
   io.use(async (socket, next) => {
     try {
-      const token = socket.handshake.auth?.token;
+      const authHeader = socket.handshake.headers?.authorization || '';
+      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      const token = socket.handshake.auth?.token || bearerToken;
       const user = await userFromToken(token);
       if (!user) return next(new Error('Unauthorized'));
       socket.user = user;
@@ -22,8 +24,12 @@ export function attachSocket(httpServer) {
   });
 
   io.on('connection', (socket) => {
-    socket.on('doc:join', async ({ documentId }, ack) => {
+    socket.on('doc:join', async ({ documentId } = {}, ack) => {
       try {
+        if (!documentId) {
+          ack?.({ error: 'documentId is required' });
+          return;
+        }
         const doc = await Document.findById(documentId);
         if (!doc) {
           ack?.({ error: 'Document not found' });
@@ -33,7 +39,7 @@ export function attachSocket(httpServer) {
           ack?.({ error: 'Forbidden' });
           return;
         }
-        await joinDocumentRoom(socket, documentId);
+        await joinDocumentRoom(socket, String(documentId));
         ack?.({
           data: {
             document: doc.toJSON(),

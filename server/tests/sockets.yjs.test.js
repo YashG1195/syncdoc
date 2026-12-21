@@ -1,0 +1,193 @@
+import http from 'node:http';
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals';
+import jwt from 'jsonwebtoken';
+import * as Y from 'yjs';
+import { io as createClient } from '../../client/node_modules/socket.io-client/build/esm/index.js';
+import { env } from '../utils/env.js';
+
+const OWNER_ID = '64b000000000000000000001';
+const COLLAB_ID = '64b000000000000000000002';
+const STRANGER_ID = '64b000000000000000000099';
+
+const mockUserFindById = jest.fn();
+const mockDocumentFindById = jest.fn();
+
+jest.unstable_mockModule('../models/User.js', () => ({
+  User: {
+    findById: mockUserFindById,
+  },
+}));
+
+jest.unstable_mockModule('../models/Document.js', () => ({
+  Document: {
+    findById: mockDocumentFindById,
+  },
+}));
+
+const { attachSocket } = await import('../sockets/index.js');
+
+function makeUser(id, name = 'Test User') {
+  return {
+    _id: { toString: () => id },
+    name,
+    email: `${id}@example.com`,
+    toJSON() {
+      return { id, name: this.name, email: this.email };
+    },
+  };
+}
+
+function makeDoc(id, initialYDoc) {
+  return {
+    _id: id,
+    title: 'Shared Doc',
+    owner: OWNER_ID,
+    collaborators: [COLLAB_ID],
+    yjsState: initialYDoc ? Buffer.from(Y.encodeStateAsUpdate(initialYDoc)) : null,
+    root: null,
+    save: jest.fn().mockResolvedValue(undefined),
+    toJSON() {
+      return { id, title: this.title, owner: this.owner, collaborators: this.collaborators };
+    },
+  };
+}
+
+function connectClient(port, token) {
+  return createClient(`http://localhost:${port}`, {
+    auth: token ? { token } : undefined,
+    transports: ['websocket'],
+    reconnection: false,
+  });
+}
+
+describe('Socket.io Yjs sync server', () => {
+  let httpServer;
+  let ioServer;
+  let port;
+  const openClients = [];
+
+  beforeAll((done) => {
+    httpServer = http.createServer();
+    ioServer = attachSocket(httpServer);
+    httpServer.listen(0, () => {
+      port = httpServer.address().port;
+      done();
+    });
+  });
+
+  afterEach(() => {
+    while (openClients.length) {
+      const c = openClients.pop();
+      if (c.connected) c.disconnect();
+    }
+    jest.clearAllMocks();
+  });
+
+  afterAll((done) => {
+    ioServer.close(() => done());
+  });
+
+  test('rejects socket handshake without a valid JWT', async () => {
+    const client = connectClient(port, null);
+    openClients.push(client);
+
+    const err = await new Promise((resolve) => {
+      client.on('connect_error', resolve);
+    });
+    expect(err.message).toBe('Unauthorized');
+  });
+
+  test('verifies document access before allowing user to join room', async () => {
+    const strangerToken = jwt.sign({ sub: STRANGER_ID }, env.jwtSecret);
+    mockUserFindById.mockResolvedValue(makeUser(STRANGER_ID, 'Stranger'));
+    mockDocumentFindById.mockResolvedValue(makeDoc('doc-auth-1'));
+
+    const client = connectClient(port, strangerToken);
+    openClients.push(client);
+
+    await new Promise((resolve) => client.on('connect', resolve));
+    const res = await new Promise((resolve) => {
+      client.emit('doc:join', { documentId: 'doc-auth-1' }, resolve);
+    });
+
+    expect(res.error).toBe('Forbidden');
+  });
+
+  test('performs state vector exchange and broadcasts incremental updates between peers', async () => {
+    const initialDoc = new Y.Doc();
+    initialDoc.getText('content').insert(0, 'Hello');
+
+    const dbDoc = makeDoc('doc-sync-1', initialDoc);
+    mockDocumentFindById.mockResolvedValue(dbDoc);
+    mockUserFindById.mockImplementation(async (id) => {
+      if (id === OWNER_ID) return makeUser(OWNER_ID, 'Owner');
+      if (id === COLLAB_ID) return makeUser(COLLAB_ID, 'Collab');
+      return null;
+    });
+
+    const ownerToken = jwt.sign({ sub: OWNER_ID }, env.jwtSecret);
+    const collabToken = jwt.sign({ sub: COLLAB_ID }, env.jwtSecret);
+
+    const clientA = connectClient(port, ownerToken);
+    const clientB = connectClient(port, collabToken);
+    openClients.push(clientA, clientB);
+
+    const ydocA = new Y.Doc();
+    const ydocB = new Y.Doc();
+
+    await Promise.all([
+      new Promise((resolve) => clientA.on('connect', resolve)),
+      new Promise((resolve) => clientB.on('connect', resolve)),
+    ]);
+
+    // Wire up state vector exchange + incremental updates on both test clients
+    const wireSync = (client, ydoc) => {
+      const synced = new Promise((resolve) => {
+        client.on('yjs:sync-step1', (serverVector) => {
+          const diff = Y.encodeStateAsUpdate(ydoc, new Uint8Array(serverVector));
+          if (diff.byteLength > 0) client.emit('yjs:sync-step2', diff);
+        });
+        client.on('yjs:sync-step2', (update) => {
+          if (update.byteLength > 0) Y.applyUpdate(ydoc, new Uint8Array(update), 'remote');
+          resolve();
+        });
+      });
+      client.on('yjs:update', (update) => {
+        Y.applyUpdate(ydoc, new Uint8Array(update), 'remote');
+      });
+      ydoc.on('update', (update, origin) => {
+        if (origin !== 'remote') client.emit('yjs:update', update);
+      });
+      return synced;
+    };
+
+    const syncedA = wireSync(clientA, ydocA);
+    const syncedB = wireSync(clientB, ydocB);
+
+    const joinA = await new Promise((resolve) => {
+      clientA.emit('doc:join', { documentId: 'doc-sync-1' }, resolve);
+    });
+    expect(joinA.data.document.id).toBe('doc-sync-1');
+    clientA.emit('yjs:sync-step1', Y.encodeStateVector(ydocA));
+    await syncedA;
+    expect(ydocA.getText('content').toString()).toBe('Hello');
+
+    const joinB = await new Promise((resolve) => {
+      clientB.emit('doc:join', { documentId: 'doc-sync-1' }, resolve);
+    });
+    expect(joinB.data.document.id).toBe('doc-sync-1');
+    clientB.emit('yjs:sync-step1', Y.encodeStateVector(ydocB));
+    await syncedB;
+    expect(ydocB.getText('content').toString()).toBe('Hello');
+
+    // Incremental update from A -> B
+    const bUpdated = new Promise((resolve) => {
+      ydocB.on('update', (_u, origin) => {
+        if (origin === 'remote') resolve();
+      });
+    });
+    ydocA.getText('content').insert(5, ' World');
+    await bUpdated;
+    expect(ydocB.getText('content').toString()).toBe('Hello World');
+  });
+});
