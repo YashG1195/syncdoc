@@ -11,7 +11,7 @@ const BLOCKS = {
   list: ListBlock,
 };
 
-export function BlockList({ yarray, onRemove }) {
+export function BlockList({ yarray, onRemove, onInsert, lockedByBlock = new Map(), onEditingBlock, selfEditingBlockId }) {
   const items = useYArray(yarray);
 
   return (
@@ -20,17 +20,27 @@ export function BlockList({ yarray, onRemove }) {
         const type = ymap.get('type');
         const id = ymap.get('id');
         const View = BLOCKS[type] || ParagraphBlock;
+        const editor = lockedByBlock.get(id);
+        const locked = Boolean(editor);
         return (
-          <div className="block" key={id} data-type={type}>
+          <div className={`block${locked ? ' block-locked' : ''}`} key={id} data-type={type}>
+            {locked ? <span className="editing-label">{editor} is editing…</span> : null}
             <button
               type="button"
               className="block-remove"
               onClick={() => onRemove(index)}
               aria-label="Remove block"
+              disabled={locked}
             >
               ×
             </button>
-            <View ymap={ymap} />
+            <View
+              ymap={ymap}
+              onFocus={() => onEditingBlock?.(id)}
+              onBlur={() => { if (selfEditingBlockId === id) onEditingBlock?.(null); }}
+              onEnter={(content) => { if (!locked) onInsert(type, index + 1, content); }}
+              onDelete={() => { if (!locked) onRemove(index); }}
+            />
           </div>
         );
       })}

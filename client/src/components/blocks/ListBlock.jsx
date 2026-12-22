@@ -1,6 +1,6 @@
 import { useYText } from '../../hooks/useYText.js';
 
-export function ListBlock({ ymap }) {
+export function ListBlock({ ymap, onEnter, onDelete, onFocus, onBlur }) {
   const ytext = ymap.get('content');
   const [value, onChange] = useYText(ytext);
   const ordered = Boolean(ymap.get('ordered'));
@@ -13,7 +13,13 @@ export function ListBlock({ ymap }) {
         rows={1}
         placeholder="List item"
         value={value}
+        onFocus={onFocus}
+        onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); onEnter?.(); }
+          else if (e.key === 'Backspace' && !value) { e.preventDefault(); onDelete?.(); }
+        }}
       />
     </div>
   );

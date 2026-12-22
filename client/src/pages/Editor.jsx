@@ -8,11 +8,12 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useYjsDocument } from '../hooks/useYjsDocument.js';
 import api from '../services/api.js';
 
-function createBlock(type) {
+function createBlock(type, content = '') {
   const map = new Y.Map();
-  map.set('id', crypto.randomUUID().slice(0, 12));
+  map.set('id', crypto.randomUUID());
   map.set('type', type);
   map.set('content', new Y.Text());
+  if (content) map.get('content').insert(0, content);
   if (type === 'heading') map.set('level', 2);
   if (type === 'codeBlock') map.set('language', 'javascript');
   if (type === 'list') map.set('ordered', false);
@@ -26,6 +27,7 @@ export function Editor() {
   const [error, setError] = useState('');
   const [peers, setPeers] = useState([]);
   const peersMapRef = useRef(new Map());
+  const [editingBlockId, setEditingBlockId] = useState(null);
 
   const handleMeta = useCallback((meta) => {
     if (meta?.document?.title) setTitle(meta.document.title);
@@ -35,7 +37,7 @@ export function Editor() {
     if (kind === 'leave') {
       peersMapRef.current.delete(payload.clientId);
     } else if (payload?.name) {
-      peersMapRef.current.set(payload.clientId, { id: payload.clientId, name: payload.name });
+      peersMapRef.current.set(payload.clientId, { id: payload.clientId, name: payload.name, editingBlockId: payload.editingBlockId ?? null });
     }
     setPeers([...peersMapRef.current.values()]);
   }, []);
@@ -60,13 +62,26 @@ export function Editor() {
 
   const displayError = error || syncError?.message || '';
 
-  function addBlock(type) {
-    blocks?.push([createBlock(type)]);
+  function addBlock(type, index = blocks?.length ?? 0, content = '') {
+    blocks?.insert(index, [createBlock(type, content)]);
   }
 
   function removeBlock(index) {
     blocks?.delete(index, 1);
   }
+
+  function updateEditingBlock(blockId) {
+    setEditingBlockId(blockId);
+    sendAwareness({ name: user?.name, editingBlockId: blockId });
+  }
+
+  const lockedByBlock = useMemo(() => {
+    const locks = new Map();
+    for (const peer of peers) {
+      if (peer.editingBlockId) locks.set(peer.editingBlockId, peer.name);
+    }
+    return locks;
+  }, [peers]);
 
   async function saveTitle() {
     try {
@@ -87,7 +102,7 @@ export function Editor() {
       {displayError ? <p className="error pad">{displayError}</p> : null}
       <article className="paper">
         <Toolbar title={title} onTitle={setTitle} onSaveTitle={saveTitle} onAdd={addBlock} />
-        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} /> : <p>Connecting…</p>}
+        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onInsert={addBlock} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
       </article>
     </main>
   );
