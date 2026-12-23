@@ -62,18 +62,20 @@ export function Editor() {
 
   const displayError = error || syncError?.message || '';
 
-  function addBlock(type, index = blocks?.length ?? 0, content = '') {
-    blocks?.insert(index, [createBlock(type, content)]);
-  }
+  const addBlock = useCallback((type, index, content = '') => {
+    if (!blocks) return;
+    const insertAt = index ?? blocks.length;
+    blocks.insert(insertAt, [createBlock(type, content)]);
+  }, [blocks]);
 
-  function removeBlock(index) {
+  const removeBlock = useCallback((index) => {
     blocks?.delete(index, 1);
-  }
+  }, [blocks]);
 
-  function updateEditingBlock(blockId) {
+  const updateEditingBlock = useCallback((blockId) => {
     setEditingBlockId(blockId);
     sendAwareness({ name: user?.name, editingBlockId: blockId });
-  }
+  }, [sendAwareness, user?.name]);
 
   const lockedByBlock = useMemo(() => {
     const locks = new Map();

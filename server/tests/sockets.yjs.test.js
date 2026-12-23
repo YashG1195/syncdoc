@@ -25,6 +25,7 @@ jest.unstable_mockModule('../models/Document.js', () => ({
 }));
 
 const { attachSocket } = await import('../sockets/index.js');
+const { getActiveRoomCount } = await import('../sockets/documentRoom.js');
 
 function makeUser(id, name = 'Test User') {
   return {
@@ -75,10 +76,14 @@ describe('Socket.io Yjs sync server', () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     while (openClients.length) {
       const c = openClients.pop();
       if (c.connected) c.disconnect();
+    }
+    const deadline = Date.now() + 2000;
+    while (getActiveRoomCount() > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
     jest.clearAllMocks();
   });
@@ -189,5 +194,57 @@ describe('Socket.io Yjs sync server', () => {
     ydocA.getText('content').insert(5, ' World');
     await bUpdated;
     expect(ydocB.getText('content').toString()).toBe('Hello World');
+  });
+
+  test('hydrates from yjsState, debounces 2s saves, and flushes/destroys room on last disconnect', async () => {
+    const seededDoc = new Y.Doc();
+    seededDoc.getText('content').insert(0, 'Seeded');
+    const dbDoc = makeDoc('doc-persist-1', seededDoc);
+    mockDocumentFindById.mockResolvedValue(dbDoc);
+    mockUserFindById.mockResolvedValue(makeUser(OWNER_ID, 'Owner'));
+
+    const ownerToken = jwt.sign({ sub: OWNER_ID }, env.jwtSecret);
+    const client = connectClient(port, ownerToken);
+    openClients.push(client);
+
+    await new Promise((resolve) => client.on('connect', resolve));
+    const joinRes = await new Promise((resolve) => {
+      client.emit('doc:join', { documentId: 'doc-persist-1' }, resolve);
+    });
+    expect(joinRes.data.document.id).toBe('doc-persist-1');
+    expect(getActiveRoomCount()).toBe(1);
+
+    // Send an update and verify save is debounced (not called immediately)
+    const localDoc = new Y.Doc();
+    const updatePromise = new Promise((resolve) => {
+      localDoc.on('update', (u) => resolve(u));
+    });
+    localDoc.getText('content').insert(0, '!');
+    const update = await updatePromise;
+
+    client.emit('yjs:update', update);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(dbDoc.save).not.toHaveBeenCalled();
+
+    // Wait past the 2s debounce window and verify persistence
+    await new Promise((resolve) => setTimeout(resolve, 2050));
+    expect(dbDoc.save).toHaveBeenCalledTimes(1);
+    const savedDoc = new Y.Doc();
+    Y.applyUpdate(savedDoc, new Uint8Array(dbDoc.yjsState));
+    expect(savedDoc.getText('content').toString()).toContain('Seeded');
+
+    // Send another update then immediately disconnect to verify flush + room destruction
+    const localDoc2 = new Y.Doc();
+    const updatePromise2 = new Promise((resolve) => {
+      localDoc2.on('update', (u) => resolve(u));
+    });
+    localDoc2.getText('content').insert(0, '?');
+    client.emit('yjs:update', await updatePromise2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    client.disconnect();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(dbDoc.save).toHaveBeenCalledTimes(2);
+    expect(getActiveRoomCount()).toBe(0);
   });
 });

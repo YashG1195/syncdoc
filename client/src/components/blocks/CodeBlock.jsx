@@ -1,6 +1,6 @@
 import { useYText } from '../../hooks/useYText.js';
 
-export function CodeBlock({ ymap }) {
+export function CodeBlock({ ymap, onFocus, onBlur }) {
   const ytext = ymap.get('content');
   const [value, onChange] = useYText(ytext);
   const language = ymap.get('language') || 'javascript';
@@ -14,6 +14,8 @@ export function CodeBlock({ ymap }) {
         rows={4}
         placeholder="// code"
         value={value}
+        onFocus={onFocus}
+        onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}
       />
     </div>

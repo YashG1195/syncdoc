@@ -80,11 +80,21 @@ async function leaveDocumentRoom(socket, docId) {
   room.sockets.delete(socket);
   socket.to(docId).emit('awareness:leave', { clientId: socket.id });
   if (room.sockets.size === 0) {
-    if (room.saveTimer) clearTimeout(room.saveTimer);
-    await persistRoom(docId);
-    room.ydoc?.destroy();
-    rooms.delete(docId);
+    if (room.saveTimer) {
+      clearTimeout(room.saveTimer);
+      room.saveTimer = null;
+    }
+    try {
+      await persistRoom(docId);
+    } finally {
+      room.ydoc?.destroy();
+      rooms.delete(docId);
+    }
   }
+}
+
+export function getActiveRoomCount() {
+  return rooms.size;
 }
 
 export async function joinDocumentRoom(socket, docId) {
