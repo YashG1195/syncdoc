@@ -24,7 +24,7 @@ const BlockItem = memo(function BlockItem({
   onEditingBlock,
 }) {
   const View = BLOCKS[type] || ParagraphBlock;
-  const locked = Boolean(editor);
+  const locked = Boolean(editor && editor.userId !== onEditingBlock?.userId);
 
   const handleFocus = useCallback(() => {
     onEditingBlock?.(id);

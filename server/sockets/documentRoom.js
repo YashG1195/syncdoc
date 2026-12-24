@@ -9,6 +9,7 @@ function getOrCreateRoom(docId) {
     rooms.set(docId, {
       ydoc: null,
       sockets: new Set(),
+      locks: new Map(),
       saveTimer: null,
       loading: null,
     });
@@ -78,6 +79,13 @@ async function leaveDocumentRoom(socket, docId) {
   if (!room) return;
   socket.leave(docId);
   room.sockets.delete(socket);
+  for (const [blockId, lock] of room.locks) {
+    if (lock.clientId === socket.id) {
+      clearTimeout(lock.timer);
+      room.locks.delete(blockId);
+      socket.to(docId).emit('block-lock:update', { blockId, lock: null });
+    }
+  }
   socket.to(docId).emit('awareness:leave', { clientId: socket.id });
   if (room.sockets.size === 0) {
     if (room.saveTimer) {
@@ -107,6 +115,8 @@ export async function joinDocumentRoom(socket, docId) {
   socket.join(docId);
   room.sockets.add(socket);
   socket.data = { ...socket.data, docId };
+
+  socket.emit('block-lock:snapshot', [...room.locks.values()].map(({ timer, ...lock }) => lock));
 
   // Yjs sync step 1: send server's state vector so client can return any missing updates
   const stateVector = Y.encodeStateVector(room.ydoc);
@@ -157,7 +167,32 @@ export async function joinDocumentRoom(socket, docId) {
     socket.on('awareness:update', (payload) => {
       const activeDocId = socket.data?.docId;
       if (!activeDocId) return;
-      socket.to(activeDocId).emit('awareness:update', { clientId: socket.id, ...payload });
+      const userId = socket.user?._id?.toString();
+      const name = socket.user?.name || 'Collaborator';
+      const color = typeof payload?.color === 'string' ? payload.color : '#8c2f0d';
+      const activeBlockId = typeof payload?.activeBlockId === 'string' ? payload.activeBlockId : null;
+      socket.to(activeDocId).emit('awareness:update', { clientId: socket.id, userId, name, color, activeBlockId });
+
+      const activeRoom = rooms.get(activeDocId);
+      if (!activeRoom) return;
+      for (const [blockId, lock] of activeRoom.locks) {
+        if (lock.clientId === socket.id && blockId !== activeBlockId) {
+          clearTimeout(lock.timer);
+          activeRoom.locks.delete(blockId);
+          socket.to(activeDocId).emit('block-lock:update', { blockId, lock: null });
+        }
+      }
+      if (!activeBlockId) return;
+      const previous = activeRoom.locks.get(activeBlockId);
+      if (previous?.timer) clearTimeout(previous.timer);
+      const lock = { blockId: activeBlockId, clientId: socket.id, userId, name, color, expiresAt: Date.now() + 10000 };
+      lock.timer = setTimeout(() => {
+        if (activeRoom.locks.get(activeBlockId)?.clientId !== socket.id) return;
+        activeRoom.locks.delete(activeBlockId);
+        socket.to(activeDocId).emit('block-lock:update', { blockId: activeBlockId, lock: null });
+      }, 10000);
+      activeRoom.locks.set(activeBlockId, lock);
+      socket.to(activeDocId).emit('block-lock:update', { blockId: activeBlockId, lock: { ...lock, timer: undefined } });
     });
 
     socket.on('disconnect', async () => {

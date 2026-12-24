@@ -28,6 +28,11 @@ export function Editor() {
   const [peers, setPeers] = useState([]);
   const peersMapRef = useRef(new Map());
   const [editingBlockId, setEditingBlockId] = useState(null);
+  const color = useMemo(() => {
+    const palette = ['#8c2f0d', '#1f4d3a', '#4c5b9b', '#8a4f7d', '#98711c'];
+    const seed = user?.id || user?.email || user?.name || 'guest';
+    return palette[[...seed].reduce((sum, char) => sum + char.charCodeAt(0), 0) % palette.length];
+  }, [user?.id, user?.email, user?.name]);
 
   const handleMeta = useCallback((meta) => {
     if (meta?.document?.title) setTitle(meta.document.title);
@@ -37,7 +42,7 @@ export function Editor() {
     if (kind === 'leave') {
       peersMapRef.current.delete(payload.clientId);
     } else if (payload?.name) {
-      peersMapRef.current.set(payload.clientId, { id: payload.clientId, name: payload.name, editingBlockId: payload.editingBlockId ?? null });
+      peersMapRef.current.set(payload.clientId, { id: payload.clientId, userId: payload.userId, name: payload.name, color: payload.color, activeBlockId: payload.activeBlockId ?? null });
     }
     setPeers([...peersMapRef.current.values()]);
   }, []);
@@ -56,9 +61,9 @@ export function Editor() {
 
   useEffect(() => {
     if (connected) {
-      sendAwareness({ name: user?.name });
+      sendAwareness({ userId: user?.id, name: user?.name, color, activeBlockId: editingBlockId });
     }
-  }, [connected, sendAwareness, user?.name]);
+  }, [connected, sendAwareness, user?.id, user?.name, color, editingBlockId]);
 
   const displayError = error || syncError?.message || '';
 
@@ -80,7 +85,7 @@ export function Editor() {
   const lockedByBlock = useMemo(() => {
     const locks = new Map();
     for (const peer of peers) {
-      if (peer.editingBlockId) locks.set(peer.editingBlockId, peer.name);
+      if (peer.activeBlockId) locks.set(peer.activeBlockId, peer);
     }
     return locks;
   }, [peers]);
@@ -99,7 +104,7 @@ export function Editor() {
         <Link to="/documents" className="back">
           ← Library
         </Link>
-        <Presence peers={peers} self={user} />
+        <Presence peers={peers} self={{ ...user, color }} />
       </header>
       {displayError ? <p className="error pad">{displayError}</p> : null}
       <article className="paper">
