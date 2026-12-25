@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { Document } from '../models/Document.js';
-import { encodeYDoc, yDocFromState, yDocToAst } from '../utils/ast.js';
+import { astToYjs, encodeYDoc, yDocFromState, yjsToAst } from '../utils/ast.js';
 
 const rooms = new Map();
 
@@ -37,7 +37,7 @@ async function loadRoom(docId) {
   room.loading = (async () => {
     const doc = await Document.findById(docId);
     if (!doc) throw Object.assign(new Error('Document not found'), { status: 404 });
-    const ydoc = yDocFromState(doc.yjsState);
+    const ydoc = doc.yjsState?.length ? yDocFromState(doc.yjsState) : astToYjs(doc.root);
     ydoc.on('update', (update, origin) => {
       if (origin && typeof origin.to === 'function') {
         origin.to(docId).emit('yjs:update', Buffer.from(update));
@@ -70,7 +70,7 @@ async function persistRoom(docId) {
   const doc = await Document.findById(docId);
   if (!doc) return;
   doc.yjsState = encodeYDoc(room.ydoc);
-  doc.root = yDocToAst(room.ydoc);
+  doc.root = yjsToAst(room.ydoc);
   await doc.save();
 }
 

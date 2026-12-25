@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import mongoose from 'mongoose';
 import { Document, validateAstTree } from '../models/Document.js';
+import { astToYjs, createBlockMap, yjsToAst } from '../utils/ast.js';
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const block = (n, type, attrs = {}, children = []) => ({
@@ -70,5 +71,31 @@ describe('Document AST validation', () => {
       root,
     });
     await expect(document.save()).rejects.toThrow(/duplicates block id/);
+  });
+
+  test('converts between Y.Doc and Mongoose AST format via yjsToAst and astToYjs', () => {
+    const initialAst = block(1, 'list', { documentRoot: true }, [
+      { ...block(2, 'heading', { level: 1 }), content: 'Title' },
+      { ...block(3, 'paragraph'), content: 'Body text' },
+      { ...block(4, 'codeBlock', { language: 'ts' }), content: 'const x = 1;' },
+      { ...block(5, 'list', { ordered: true }), content: 'First item' },
+    ]);
+
+    const ydoc = astToYjs(initialAst);
+    const blocks = ydoc.getArray('blocks');
+    expect(blocks.length).toBe(4);
+    expect(blocks.get(0).get('content').toString()).toBe('Title');
+
+    // Mutate Y.Doc and verify yjsToAst produces a valid Mongoose AST
+    const extra = createBlockMap('paragraph');
+    blocks.push([extra]);
+    extra.get('content').insert(0, 'Appended');
+
+    const roundTripped = yjsToAst(ydoc);
+    expect(validateAstTree(roundTripped)).toBe(true);
+    expect(roundTripped.attrs.documentRoot).toBe(true);
+    expect(roundTripped.children).toHaveLength(5);
+    expect(roundTripped.children[4].content).toBe('Appended');
+    ydoc.destroy();
   });
 });

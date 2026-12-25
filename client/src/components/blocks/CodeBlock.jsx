@@ -1,6 +1,6 @@
 import { useYText } from '../../hooks/useYText.js';
 
-export function CodeBlock({ ymap, onFocus, onBlur }) {
+export function CodeBlock({ ymap, onEnter, onDelete, onFocus, onBlur }) {
   const ytext = ymap.get('content');
   const [value, onChange] = useYText(ytext);
   const language = ymap.get('language') || 'javascript';
@@ -17,6 +17,15 @@ export function CodeBlock({ ymap, onFocus, onBlur }) {
         onFocus={onFocus}
         onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            onEnter?.();
+          } else if (e.key === 'Backspace' && value.length === 0) {
+            e.preventDefault();
+            onDelete?.();
+          }
+        }}
       />
     </div>
   );

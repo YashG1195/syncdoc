@@ -31,7 +31,7 @@ export function createBlockMap(type, attrs = {}) {
   return map;
 }
 
-export function yDocToAst(ydoc) {
+export function yjsToAst(ydoc) {
   const blocks = ydoc.getArray('blocks');
   const children = blocks.toArray().map((map) => {
     const type = map.get('type');
@@ -56,6 +56,8 @@ export function yDocToAst(ydoc) {
     children,
   };
 }
+
+export const yDocToAst = yjsToAst;
 
 export function astToYjs(root, ydoc = new Y.Doc()) {
   const blocks = ydoc.getArray('blocks');
