@@ -17,14 +17,16 @@ const BlockItem = memo(function BlockItem({
   id,
   type,
   index,
-  editor,
+  totalCount,
+  lock,
   isSelfEditing,
   onRemove,
+  onMove,
   onInsert,
   onEditingBlock,
 }) {
   const View = BLOCKS[type] || ParagraphBlock;
-  const locked = Boolean(editor && editor.userId !== onEditingBlock?.userId);
+  const locked = Boolean(lock);
 
   const handleFocus = useCallback(() => {
     onEditingBlock?.(id);
@@ -36,27 +38,63 @@ const BlockItem = memo(function BlockItem({
 
   const handleEnter = useCallback(
     (content) => {
-      if (!locked) onInsert?.(type, index + 1, content);
+      onInsert?.(type, index + 1, content);
     },
-    [locked, onInsert, type, index],
+    [onInsert, type, index],
   );
 
   const handleDelete = useCallback(() => {
     if (!locked) onRemove?.(index);
   }, [locked, onRemove, index]);
 
+  const handleMoveUp = useCallback(() => {
+    if (!locked && index > 0) onMove?.(index, index - 1);
+  }, [locked, onMove, index]);
+
+  const handleMoveDown = useCallback(() => {
+    if (!locked && index < totalCount - 1) onMove?.(index, index + 1);
+  }, [locked, onMove, index, totalCount]);
+
   return (
-    <div className={`block${locked ? ' block-locked' : ''}`} data-type={type}>
-      {locked ? <span className="editing-label">{editor} is editing…</span> : null}
-      <button
-        type="button"
-        className="block-remove"
-        onClick={handleDelete}
-        aria-label="Remove block"
-        disabled={locked}
-      >
-        ×
-      </button>
+    <div
+      className={`block${locked ? ' block-locked' : ''}`}
+      data-type={type}
+      style={locked && lock.color ? { '--lock-color': lock.color } : undefined}
+    >
+      {locked ? (
+        <span className="editing-label" style={lock.color ? { backgroundColor: lock.color } : undefined}>
+          {lock.name} is editing…
+        </span>
+      ) : null}
+      <div className="block-actions">
+        <button
+          type="button"
+          className="block-action"
+          onClick={handleMoveUp}
+          aria-label="Move block up"
+          disabled={locked || index === 0}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className="block-action"
+          onClick={handleMoveDown}
+          aria-label="Move block down"
+          disabled={locked || index >= totalCount - 1}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className="block-action block-remove"
+          onClick={handleDelete}
+          aria-label="Remove block"
+          disabled={locked}
+        >
+          ×
+        </button>
+      </div>
       <View
         ymap={ymap}
         onFocus={handleFocus}
@@ -68,7 +106,7 @@ const BlockItem = memo(function BlockItem({
   );
 });
 
-export function BlockList({ yarray, onRemove, onInsert, lockedByBlock = new Map(), onEditingBlock, selfEditingBlockId }) {
+export function BlockList({ yarray, onRemove, onMove, onInsert, lockedByBlock = new Map(), onEditingBlock, selfEditingBlockId }) {
   const items = useYArray(yarray);
 
   return (
@@ -83,9 +121,11 @@ export function BlockList({ yarray, onRemove, onInsert, lockedByBlock = new Map(
             id={id}
             type={type}
             index={index}
-            editor={lockedByBlock.get(id)}
+            totalCount={items.length}
+            lock={lockedByBlock.get(id)}
             isSelfEditing={selfEditingBlockId === id}
             onRemove={onRemove}
+            onMove={onMove}
             onInsert={onInsert}
             onEditingBlock={onEditingBlock}
           />

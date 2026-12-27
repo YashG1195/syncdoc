@@ -3,18 +3,51 @@ import { Document } from '../models/Document.js';
 import { astToYjs, encodeYDoc, yDocFromState, yjsToAst } from '../utils/ast.js';
 
 const rooms = new Map();
+const LOCK_TTL_MS = 10_000;
 
 function getOrCreateRoom(docId) {
   if (!rooms.has(docId)) {
     rooms.set(docId, {
       ydoc: null,
       sockets: new Set(),
+      awareness: new Map(),
       locks: new Map(),
       saveTimer: null,
       loading: null,
     });
   }
   return rooms.get(docId);
+}
+
+function serializeLock(lock) {
+  const { timer, ...rest } = lock;
+  return rest;
+}
+
+function refreshBlockLock(socket, docId, activeRoom, blockId, meta = {}) {
+  const userId = meta.userId || socket.user?._id?.toString();
+  const name = meta.name || socket.user?.name || 'Collaborator';
+  const color = typeof meta.color === 'string' ? meta.color : '#8c2f0d';
+  const previous = activeRoom.locks.get(blockId);
+  if (previous && previous.clientId !== socket.id && previous.expiresAt > Date.now()) {
+    return;
+  }
+  if (previous?.timer) clearTimeout(previous.timer);
+  const lock = {
+    blockId,
+    clientId: socket.id,
+    userId,
+    name,
+    color,
+    expiresAt: Date.now() + LOCK_TTL_MS,
+  };
+  lock.timer = setTimeout(() => {
+    if (activeRoom.locks.get(blockId)?.clientId !== socket.id) return;
+    activeRoom.locks.delete(blockId);
+    socket.to(docId).emit('block-lock:update', { blockId, lock: null });
+  }, LOCK_TTL_MS);
+  activeRoom.locks.set(blockId, lock);
+  socket.to(docId).emit('block-lock:update', { blockId, lock: serializeLock(lock) });
 }
 
 function toUint8Array(payload) {
@@ -79,6 +112,7 @@ async function leaveDocumentRoom(socket, docId) {
   if (!room) return;
   socket.leave(docId);
   room.sockets.delete(socket);
+  room.awareness.delete(socket.id);
   for (const [blockId, lock] of room.locks) {
     if (lock.clientId === socket.id) {
       clearTimeout(lock.timer);
@@ -92,6 +126,10 @@ async function leaveDocumentRoom(socket, docId) {
       clearTimeout(room.saveTimer);
       room.saveTimer = null;
     }
+    for (const lock of room.locks.values()) {
+      clearTimeout(lock.timer);
+    }
+    room.locks.clear();
     try {
       await persistRoom(docId);
     } finally {
@@ -114,9 +152,10 @@ export async function joinDocumentRoom(socket, docId) {
   const room = await loadRoom(docId);
   socket.join(docId);
   room.sockets.add(socket);
-  socket.data = { ...socket.data, docId };
+  socket.data = { ...socket.data, docId, activeBlockId: null };
 
-  socket.emit('block-lock:snapshot', [...room.locks.values()].map(({ timer, ...lock }) => lock));
+  socket.emit('awareness:sync', [...room.awareness.values()]);
+  socket.emit('block-lock:snapshot', [...room.locks.values()].map(serializeLock));
 
   // Yjs sync step 1: send server's state vector so client can return any missing updates
   const stateVector = Y.encodeStateVector(room.ydoc);
@@ -158,7 +197,13 @@ export async function joinDocumentRoom(socket, docId) {
         const activeRoom = activeDocId ? rooms.get(activeDocId) : null;
         if (!activeRoom?.ydoc) return;
         const update = toUint8Array(payload);
+        // Never hard-reject edits: CRDT always merges incoming updates
         Y.applyUpdate(activeRoom.ydoc, update, socket);
+        // Refresh soft-lock TTL on editing activity
+        if (socket.data?.activeBlockId) {
+          const awareness = activeRoom.awareness.get(socket.id);
+          refreshBlockLock(socket, activeDocId, activeRoom, socket.data.activeBlockId, awareness);
+        }
       } catch (err) {
         console.error('yjs:update', err);
       }
@@ -171,10 +216,14 @@ export async function joinDocumentRoom(socket, docId) {
       const name = socket.user?.name || 'Collaborator';
       const color = typeof payload?.color === 'string' ? payload.color : '#8c2f0d';
       const activeBlockId = typeof payload?.activeBlockId === 'string' ? payload.activeBlockId : null;
-      socket.to(activeDocId).emit('awareness:update', { clientId: socket.id, userId, name, color, activeBlockId });
+      const state = { clientId: socket.id, userId, name, color, activeBlockId };
+      socket.data.activeBlockId = activeBlockId;
 
       const activeRoom = rooms.get(activeDocId);
       if (!activeRoom) return;
+      activeRoom.awareness.set(socket.id, state);
+      socket.to(activeDocId).emit('awareness:update', state);
+
       for (const [blockId, lock] of activeRoom.locks) {
         if (lock.clientId === socket.id && blockId !== activeBlockId) {
           clearTimeout(lock.timer);
@@ -183,16 +232,7 @@ export async function joinDocumentRoom(socket, docId) {
         }
       }
       if (!activeBlockId) return;
-      const previous = activeRoom.locks.get(activeBlockId);
-      if (previous?.timer) clearTimeout(previous.timer);
-      const lock = { blockId: activeBlockId, clientId: socket.id, userId, name, color, expiresAt: Date.now() + 10000 };
-      lock.timer = setTimeout(() => {
-        if (activeRoom.locks.get(activeBlockId)?.clientId !== socket.id) return;
-        activeRoom.locks.delete(activeBlockId);
-        socket.to(activeDocId).emit('block-lock:update', { blockId: activeBlockId, lock: null });
-      }, 10000);
-      activeRoom.locks.set(activeBlockId, lock);
-      socket.to(activeDocId).emit('block-lock:update', { blockId: activeBlockId, lock: { ...lock, timer: undefined } });
+      refreshBlockLock(socket, activeDocId, activeRoom, activeBlockId, state);
     });
 
     socket.on('disconnect', async () => {

@@ -2,7 +2,7 @@ import { io } from 'socket.io-client';
 import * as Y from 'yjs';
 import { getSocketUrl, getToken } from '../services/api.js';
 
-export function connectYjs(documentId, ydoc, { onAwareness, onMeta, onStatus, onError } = {}) {
+export function connectYjs(documentId, ydoc, { onAwareness, onLocks, onMeta, onStatus, onError } = {}) {
   const socket = io(getSocketUrl(), {
     auth: { token: getToken() },
     transports: ['websocket'],
@@ -78,8 +78,11 @@ export function connectYjs(documentId, ydoc, { onAwareness, onMeta, onStatus, on
     Y.applyUpdate(ydoc, bytes, 'remote');
   });
 
+  socket.on('awareness:sync', (states) => onAwareness?.('sync', states));
   socket.on('awareness:update', (payload) => onAwareness?.('update', payload));
   socket.on('awareness:leave', (payload) => onAwareness?.('leave', payload));
+  socket.on('block-lock:snapshot', (locks) => onLocks?.('snapshot', locks));
+  socket.on('block-lock:update', (payload) => onLocks?.('update', payload));
 
   function sendAwareness(payload) {
     socket.emit('awareness:update', payload);

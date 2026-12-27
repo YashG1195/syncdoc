@@ -247,4 +247,82 @@ describe('Socket.io Yjs sync server', () => {
     expect(dbDoc.save).toHaveBeenCalledTimes(2);
     expect(getActiveRoomCount()).toBe(0);
   });
+
+  test('broadcasts awareness and soft block-locks while still merging CRDT edits', async () => {
+    const initialDoc = new Y.Doc();
+    initialDoc.getText('content').insert(0, 'Hi');
+    const dbDoc = makeDoc('doc-lock-1', initialDoc);
+    mockDocumentFindById.mockResolvedValue(dbDoc);
+    mockUserFindById.mockImplementation(async (id) => {
+      if (id === OWNER_ID) return makeUser(OWNER_ID, 'Priya');
+      if (id === COLLAB_ID) return makeUser(COLLAB_ID, 'Alex');
+      return null;
+    });
+
+    const ownerToken = jwt.sign({ sub: OWNER_ID }, env.jwtSecret);
+    const collabToken = jwt.sign({ sub: COLLAB_ID }, env.jwtSecret);
+    const clientA = connectClient(port, ownerToken);
+    const clientB = connectClient(port, collabToken);
+    openClients.push(clientA, clientB);
+
+    await Promise.all([
+      new Promise((resolve) => clientA.on('connect', resolve)),
+      new Promise((resolve) => clientB.on('connect', resolve)),
+    ]);
+
+    await new Promise((resolve) => clientA.emit('doc:join', { documentId: 'doc-lock-1' }, resolve));
+    await new Promise((resolve) => clientB.emit('doc:join', { documentId: 'doc-lock-1' }, resolve));
+
+    const lockPromise = new Promise((resolve) => {
+      clientB.on('block-lock:update', (payload) => {
+        if (payload.lock) resolve(payload);
+      });
+    });
+    const awarenessPromise = new Promise((resolve) => {
+      clientB.on('awareness:update', resolve);
+    });
+
+    clientA.emit('awareness:update', { color: '#1f4d3a', activeBlockId: 'block-1' });
+
+    const [awareness, lockEvent] = await Promise.all([awarenessPromise, lockPromise]);
+    expect(awareness).toMatchObject({
+      userId: OWNER_ID,
+      name: 'Priya',
+      color: '#1f4d3a',
+      activeBlockId: 'block-1',
+    });
+    expect(lockEvent.blockId).toBe('block-1');
+    expect(lockEvent.lock).toMatchObject({
+      blockId: 'block-1',
+      userId: OWNER_ID,
+      name: 'Priya',
+      color: '#1f4d3a',
+    });
+
+    // CRDT edits from clientB must still merge even while clientA holds the soft lock
+    const ydocA = new Y.Doc();
+    const ydocB = new Y.Doc();
+    const aReceived = new Promise((resolve) => {
+      clientA.on('yjs:update', (u) => {
+        Y.applyUpdate(ydocA, new Uint8Array(u), 'remote');
+        resolve();
+      });
+    });
+    ydocB.on('update', (u, origin) => {
+      if (origin !== 'remote') clientB.emit('yjs:update', u);
+    });
+    ydocB.getText('content').insert(0, 'CRDT');
+    await aReceived;
+    expect(ydocA.getText('content').toString()).toBe('CRDT');
+
+    // Unlock on disconnect
+    const unlockPromise = new Promise((resolve) => {
+      clientB.on('block-lock:update', (payload) => {
+        if (payload.blockId === 'block-1' && payload.lock === null) resolve(payload);
+      });
+    });
+    clientA.disconnect();
+    const unlocked = await unlockPromise;
+    expect(unlocked.lock).toBeNull();
+  });
 });

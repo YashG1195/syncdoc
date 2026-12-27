@@ -26,6 +26,7 @@ export function Editor() {
   const [title, setTitle] = useState('Untitled');
   const [error, setError] = useState('');
   const [peers, setPeers] = useState([]);
+  const [locksByBlock, setLocksByBlock] = useState(() => new Map());
   const peersMapRef = useRef(new Map());
   const [editingBlockId, setEditingBlockId] = useState(null);
   const color = useMemo(() => {
@@ -39,17 +40,52 @@ export function Editor() {
   }, []);
 
   const handleAwareness = useCallback((kind, payload) => {
-    if (kind === 'leave') {
+    if (kind === 'sync' && Array.isArray(payload)) {
+      peersMapRef.current.clear();
+      for (const peer of payload) {
+        if (peer?.clientId) {
+          peersMapRef.current.set(peer.clientId, {
+            id: peer.clientId,
+            userId: peer.userId,
+            name: peer.name,
+            color: peer.color,
+            activeBlockId: peer.activeBlockId ?? null,
+          });
+        }
+      }
+    } else if (kind === 'leave') {
       peersMapRef.current.delete(payload.clientId);
-    } else if (payload?.name) {
-      peersMapRef.current.set(payload.clientId, { id: payload.clientId, userId: payload.userId, name: payload.name, color: payload.color, activeBlockId: payload.activeBlockId ?? null });
+    } else if (payload?.clientId && payload?.name) {
+      peersMapRef.current.set(payload.clientId, {
+        id: payload.clientId,
+        userId: payload.userId,
+        name: payload.name,
+        color: payload.color,
+        activeBlockId: payload.activeBlockId ?? null,
+      });
     }
     setPeers([...peersMapRef.current.values()]);
+  }, []);
+
+  const handleLocks = useCallback((kind, payload) => {
+    setLocksByBlock((prev) => {
+      const next = kind === 'snapshot' ? new Map() : new Map(prev);
+      if (kind === 'snapshot' && Array.isArray(payload)) {
+        for (const lock of payload) {
+          if (lock?.blockId) next.set(lock.blockId, lock);
+        }
+      } else if (kind === 'update' && payload?.blockId) {
+        if (payload.lock) next.set(payload.blockId, payload.lock);
+        else next.delete(payload.blockId);
+      }
+      return next;
+    });
   }, []);
 
   const { ydoc, connected, error: syncError, sendAwareness } = useYjsDocument(id, {
     onMeta: handleMeta,
     onAwareness: handleAwareness,
+    onLocks: handleLocks,
   });
 
   const blocks = useMemo(() => (ydoc ? ydoc.getArray('blocks') : null), [ydoc]);
@@ -57,6 +93,7 @@ export function Editor() {
   useEffect(() => {
     peersMapRef.current.clear();
     setPeers([]);
+    setLocksByBlock(new Map());
   }, [id]);
 
   useEffect(() => {
@@ -77,18 +114,44 @@ export function Editor() {
     blocks?.delete(index, 1);
   }, [blocks]);
 
+  const moveBlock = useCallback((fromIndex, toIndex) => {
+    if (!ydoc || !blocks) return;
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= blocks.length) return;
+    ydoc.transact(() => {
+      const source = blocks.get(fromIndex);
+      const clone = new Y.Map();
+      for (const [k, v] of source.entries()) {
+        if (v instanceof Y.Text) {
+          const text = new Y.Text();
+          const str = v.toString();
+          if (str) text.insert(0, str);
+          clone.set(k, text);
+        } else {
+          clone.set(k, v);
+        }
+      }
+      blocks.delete(fromIndex, 1);
+      blocks.insert(toIndex, [clone]);
+    });
+  }, [ydoc, blocks]);
+
   const updateEditingBlock = useCallback((blockId) => {
     setEditingBlockId(blockId);
-    sendAwareness({ name: user?.name, editingBlockId: blockId });
-  }, [sendAwareness, user?.name]);
+    sendAwareness({ userId: user?.id, name: user?.name, color, activeBlockId: blockId });
+  }, [sendAwareness, user?.id, user?.name, color]);
 
   const lockedByBlock = useMemo(() => {
     const locks = new Map();
+    for (const [blockId, lock] of locksByBlock) {
+      locks.set(blockId, lock);
+    }
     for (const peer of peers) {
-      if (peer.activeBlockId) locks.set(peer.activeBlockId, peer);
+      if (peer.activeBlockId && !locks.has(peer.activeBlockId)) {
+        locks.set(peer.activeBlockId, peer);
+      }
     }
     return locks;
-  }, [peers]);
+  }, [locksByBlock, peers]);
 
   async function saveTitle() {
     try {
@@ -109,7 +172,7 @@ export function Editor() {
       {displayError ? <p className="error pad">{displayError}</p> : null}
       <article className="paper">
         <Toolbar title={title} onTitle={setTitle} onSaveTitle={saveTitle} onAdd={addBlock} />
-        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onInsert={addBlock} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
+        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onMove={moveBlock} onInsert={addBlock} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
       </article>
     </main>
   );

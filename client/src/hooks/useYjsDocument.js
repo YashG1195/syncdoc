@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { connectYjs } from '../socket/yjsProvider.js';
 
-export function useYjsDocument(docId, { onAwareness, onMeta } = {}) {
+export function useYjsDocument(docId, { onAwareness, onLocks, onMeta } = {}) {
   const [ydoc, setYdoc] = useState(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
   const providerRef = useRef(null);
-  const callbacksRef = useRef({ onAwareness, onMeta });
-  callbacksRef.current = { onAwareness, onMeta };
+  const callbacksRef = useRef({ onAwareness, onLocks, onMeta });
+  callbacksRef.current = { onAwareness, onLocks, onMeta };
 
   useEffect(() => {
     if (!docId) return undefined;
@@ -24,6 +24,9 @@ export function useYjsDocument(docId, { onAwareness, onMeta } = {}) {
       },
       onAwareness: (kind, payload) => {
         if (active) callbacksRef.current.onAwareness?.(kind, payload);
+      },
+      onLocks: (kind, payload) => {
+        if (active) callbacksRef.current.onLocks?.(kind, payload);
       },
       onStatus: (isConnected) => {
         if (active) {
