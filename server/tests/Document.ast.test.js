@@ -2,6 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import mongoose from 'mongoose';
 import { Document, validateAstTree } from '../models/Document.js';
 import { astToYjs, createBlockMap, yjsToAst } from '../utils/ast.js';
+import { markdownToAst } from '../utils/markdownToAst.js';
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const block = (n, type, attrs = {}, children = []) => ({
@@ -97,5 +98,30 @@ describe('Document AST validation', () => {
     expect(roundTripped.children).toHaveLength(5);
     expect(roundTripped.children[4].content).toBe('Appended');
     ydoc.destroy();
+  });
+
+  test('converts Markdown into a valid Mongoose AST tree via markdownToAst', () => {
+    const md = [
+      '# Heading One',
+      '',
+      'A paragraph with text.',
+      '',
+      '- Item 1',
+      '  - Nested item',
+      '- Item 2',
+      '',
+      '```js',
+      'const x = 1;',
+      '```',
+    ].join('\n');
+
+    const ast = markdownToAst(md);
+    expect(validateAstTree(ast)).toBe(true);
+    expect(ast.attrs.documentRoot).toBe(true);
+    expect(ast.children.map((b) => b.type)).toEqual(['heading', 'paragraph', 'list', 'codeBlock']);
+    expect(ast.children[0].attrs.level).toBe(1);
+    expect(ast.children[2].children[0].attrs.listItem).toBe(true);
+    expect(ast.children[2].children[0].children[0].type).toBe('list');
+    expect(ast.children[3].attrs.language).toBe('js');
   });
 });

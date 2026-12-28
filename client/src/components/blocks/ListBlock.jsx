@@ -2,13 +2,14 @@ import { useYText } from '../../hooks/useYText.js';
 
 export function ListBlock({ ymap, onEnter, onDelete, onFocus, onBlur }) {
   const ytext = ymap.get('content');
-  const [value, onChange] = useYText(ytext);
+  const [value, onChange, inputRef] = useYText(ytext);
   const ordered = Boolean(ymap.get('ordered'));
 
   return (
     <div className="list-row">
       <span className="list-mark">{ordered ? '1.' : '•'}</span>
       <textarea
+        ref={inputRef}
         className="block-input list"
         rows={1}
         placeholder="List item"

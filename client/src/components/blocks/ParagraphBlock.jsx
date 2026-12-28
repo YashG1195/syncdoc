@@ -2,10 +2,11 @@ import { useYText } from '../../hooks/useYText.js';
 
 export function ParagraphBlock({ ymap, onEnter, onDelete, onFocus, onBlur }) {
   const ytext = ymap.get('content');
-  const [value, onChange] = useYText(ytext);
+  const [value, onChange, inputRef] = useYText(ytext);
 
   return (
     <textarea
+      ref={inputRef}
       className="block-input paragraph"
       rows={1}
       placeholder="Write a paragraph…"

@@ -2,7 +2,7 @@ import { io } from 'socket.io-client';
 import * as Y from 'yjs';
 import { getSocketUrl, getToken } from '../services/api.js';
 
-export function connectYjs(documentId, ydoc, { onAwareness, onLocks, onMeta, onStatus, onError } = {}) {
+export function connectYjs(documentId, ydoc, { onAwareness, onLocks, onMeta, onStatus, onError, onDelta } = {}) {
   const socket = io(getSocketUrl(), {
     auth: { token: getToken() },
     transports: ['websocket'],
@@ -68,6 +68,7 @@ export function connectYjs(documentId, ydoc, { onAwareness, onLocks, onMeta, onS
   socket.on('yjs:sync-step2', (update) => {
     const bytes = new Uint8Array(update);
     if (bytes.byteLength > 0) {
+      onDelta?.({ bytes: bytes.byteLength, timestamp: Date.now() });
       Y.applyUpdate(ydoc, bytes, 'remote');
     }
   });
@@ -75,6 +76,7 @@ export function connectYjs(documentId, ydoc, { onAwareness, onLocks, onMeta, onS
   // Incremental remote updates
   socket.on('yjs:update', (update) => {
     const bytes = new Uint8Array(update);
+    onDelta?.({ bytes: bytes.byteLength, timestamp: Date.now() });
     Y.applyUpdate(ydoc, bytes, 'remote');
   });
 

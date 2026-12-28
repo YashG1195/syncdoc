@@ -2,11 +2,12 @@ import { useYText } from '../../hooks/useYText.js';
 
 export function HeadingBlock({ ymap, onEnter, onDelete, onFocus, onBlur }) {
   const ytext = ymap.get('content');
-  const [value, onChange] = useYText(ytext);
+  const [value, onChange, inputRef] = useYText(ytext);
   const level = ymap.get('level') || 2;
 
   return (
     <input
+      ref={inputRef}
       className={`block-input heading h${level}`}
       placeholder="Heading"
       value={value}

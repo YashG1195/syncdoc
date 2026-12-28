@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import * as Y from 'yjs';
 import { BlockList } from '../components/BlockList.jsx';
+import { DebugPanel } from '../components/DebugPanel.jsx';
 import { Presence } from '../components/Presence.jsx';
 import { Toolbar } from '../components/Toolbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -82,7 +83,7 @@ export function Editor() {
     });
   }, []);
 
-  const { ydoc, connected, error: syncError, sendAwareness } = useYjsDocument(id, {
+  const { ydoc, connected, error: syncError, deltaStats, sendAwareness } = useYjsDocument(id, {
     onMeta: handleMeta,
     onAwareness: handleAwareness,
     onLocks: handleLocks,
@@ -153,6 +154,41 @@ export function Editor() {
     return locks;
   }, [locksByBlock, peers]);
 
+  const simulateRemoteBurst = useCallback(() => {
+    if (!ydoc || !blocks || blocks.length === 0) return;
+    const target = blocks.get(0);
+    const ytext = target?.get('content');
+    if (!(ytext instanceof Y.Text)) return;
+
+    const remoteDoc = new Y.Doc();
+    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(ydoc));
+    const remoteText = remoteDoc.getArray('blocks').get(0)?.get('content');
+    if (!(remoteText instanceof Y.Text)) {
+      remoteDoc.destroy();
+      return;
+    }
+
+    let step = 0;
+    const timer = setInterval(() => {
+      step += 1;
+      const update = (() => {
+        let captured = null;
+        const onUpdate = (u) => { captured = u; };
+        remoteDoc.on('update', onUpdate);
+        remoteText.insert(0, `[r${step}]`);
+        remoteDoc.off('update', onUpdate);
+        return captured;
+      })();
+      if (update) {
+        Y.applyUpdate(ydoc, update, 'remote');
+      }
+      if (step >= 10) {
+        clearInterval(timer);
+        remoteDoc.destroy();
+      }
+    }, 30);
+  }, [ydoc, blocks]);
+
   async function saveTitle() {
     try {
       await api.patch(`/documents/${id}`, { title });
@@ -174,6 +210,7 @@ export function Editor() {
         <Toolbar title={title} onTitle={setTitle} onSaveTitle={saveTitle} onAdd={addBlock} />
         {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onMove={moveBlock} onInsert={addBlock} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
       </article>
+      <DebugPanel connected={connected} deltaStats={deltaStats} onSimulateBurst={simulateRemoteBurst} />
     </main>
   );
 }

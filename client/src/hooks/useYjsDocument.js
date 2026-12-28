@@ -2,10 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { connectYjs } from '../socket/yjsProvider.js';
 
+const INITIAL_DELTA_STATS = {
+  count: 0,
+  totalBytes: 0,
+  lastBytes: 0,
+  lastUpdatedAt: null,
+};
+
 export function useYjsDocument(docId, { onAwareness, onLocks, onMeta } = {}) {
   const [ydoc, setYdoc] = useState(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
+  const [deltaStats, setDeltaStats] = useState(INITIAL_DELTA_STATS);
   const providerRef = useRef(null);
   const callbacksRef = useRef({ onAwareness, onLocks, onMeta });
   callbacksRef.current = { onAwareness, onLocks, onMeta };
@@ -17,6 +25,7 @@ export function useYjsDocument(docId, { onAwareness, onLocks, onMeta } = {}) {
     setYdoc(doc);
     setConnected(false);
     setError(null);
+    setDeltaStats(INITIAL_DELTA_STATS);
 
     const provider = connectYjs(docId, doc, {
       onMeta: (data) => {
@@ -27,6 +36,15 @@ export function useYjsDocument(docId, { onAwareness, onLocks, onMeta } = {}) {
       },
       onLocks: (kind, payload) => {
         if (active) callbacksRef.current.onLocks?.(kind, payload);
+      },
+      onDelta: ({ bytes, timestamp }) => {
+        if (!active) return;
+        setDeltaStats((prev) => ({
+          count: prev.count + 1,
+          totalBytes: prev.totalBytes + bytes,
+          lastBytes: bytes,
+          lastUpdatedAt: timestamp,
+        }));
       },
       onStatus: (isConnected) => {
         if (active) {
@@ -58,5 +76,5 @@ export function useYjsDocument(docId, { onAwareness, onLocks, onMeta } = {}) {
     providerRef.current?.sendAwareness(payload);
   }, []);
 
-  return { ydoc, connected, error, sendAwareness };
+  return { ydoc, connected, error, deltaStats, sendAwareness };
 }
