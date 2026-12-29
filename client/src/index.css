@@ -620,3 +620,80 @@ textarea {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-weight: 600;
 }
+
+.toolbar-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+}
+
+.toolbar-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  align-self: center;
+}
+
+.toolbar-actions button.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.toolbar-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.slash-menu {
+  position: absolute;
+  left: 3.4rem;
+  top: 100%;
+  z-index: 20;
+  width: min(260px, 90%);
+  margin-top: 0.25rem;
+  padding: 0.3rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(28, 25, 20, 0.14);
+  display: grid;
+  gap: 0.15rem;
+}
+
+.slash-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.35rem 0.55rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.slash-item:hover {
+  background: #efe6d4;
+}
+
+.slash-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.1rem;
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  background: var(--line);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.slash-cmd {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+}

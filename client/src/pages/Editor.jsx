@@ -30,6 +30,7 @@ export function Editor() {
   const [locksByBlock, setLocksByBlock] = useState(() => new Map());
   const peersMapRef = useRef(new Map());
   const [editingBlockId, setEditingBlockId] = useState(null);
+  const [activeBlockMeta, setActiveBlockMeta] = useState(null);
   const color = useMemo(() => {
     const palette = ['#8c2f0d', '#1f4d3a', '#4c5b9b', '#8a4f7d', '#98711c'];
     const seed = user?.id || user?.email || user?.name || 'guest';
@@ -136,10 +137,41 @@ export function Editor() {
     });
   }, [ydoc, blocks]);
 
+  const changeBlockType = useCallback((blockId, nextType, attrs = {}) => {
+    if (!ydoc || !blocks || !blockId) return;
+    const target = blocks.toArray().find((m) => m.get('id') === blockId);
+    if (!target) return;
+    ydoc.transact(() => {
+      target.set('type', nextType);
+      if (nextType === 'heading') {
+        target.set('level', attrs.level ?? 2);
+      } else if (nextType === 'codeBlock') {
+        target.set('language', attrs.language ?? target.get('language') ?? 'javascript');
+      } else if (nextType === 'list') {
+        target.set('ordered', Boolean(attrs.ordered));
+      }
+    });
+    setActiveBlockMeta({
+      id: blockId,
+      type: nextType,
+      level: nextType === 'heading' ? (attrs.level ?? 2) : undefined,
+    });
+  }, [ydoc, blocks]);
+
   const updateEditingBlock = useCallback((blockId) => {
     setEditingBlockId(blockId);
+    if (!blockId || !blocks) {
+      setActiveBlockMeta(null);
+    } else {
+      const target = blocks.toArray().find((m) => m.get('id') === blockId);
+      setActiveBlockMeta(
+        target
+          ? { id: blockId, type: target.get('type'), level: target.get('level') }
+          : null,
+      );
+    }
     sendAwareness({ userId: user?.id, name: user?.name, color, activeBlockId: blockId });
-  }, [sendAwareness, user?.id, user?.name, color]);
+  }, [blocks, sendAwareness, user?.id, user?.name, color]);
 
   const lockedByBlock = useMemo(() => {
     const locks = new Map();
@@ -207,8 +239,15 @@ export function Editor() {
       </header>
       {displayError ? <p className="error pad">{displayError}</p> : null}
       <article className="paper">
-        <Toolbar title={title} onTitle={setTitle} onSaveTitle={saveTitle} onAdd={addBlock} />
-        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onMove={moveBlock} onInsert={addBlock} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
+        <Toolbar
+          title={title}
+          onTitle={setTitle}
+          onSaveTitle={saveTitle}
+          onAdd={addBlock}
+          activeBlock={activeBlockMeta}
+          onChangeBlockType={changeBlockType}
+        />
+        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onMove={moveBlock} onInsert={addBlock} onChangeType={changeBlockType} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
       </article>
       <DebugPanel connected={connected} deltaStats={deltaStats} onSimulateBurst={simulateRemoteBurst} />
     </main>

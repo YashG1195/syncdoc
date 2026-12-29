@@ -1,9 +1,10 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { CodeBlock } from './blocks/CodeBlock.jsx';
 import { HeadingBlock } from './blocks/HeadingBlock.jsx';
 import { ListBlock } from './blocks/ListBlock.jsx';
 import { ParagraphBlock } from './blocks/ParagraphBlock.jsx';
 import { useYArray } from '../hooks/useYArray.js';
+import { BLOCK_TYPE_OPTIONS } from '../types/blockOptions.js';
 
 const BLOCKS = {
   paragraph: ParagraphBlock,
@@ -15,7 +16,6 @@ const BLOCKS = {
 const BlockItem = memo(function BlockItem({
   ymap,
   id,
-  type,
   index,
   totalCount,
   lock,
@@ -23,8 +23,49 @@ const BlockItem = memo(function BlockItem({
   onRemove,
   onMove,
   onInsert,
+  onChangeType,
   onEditingBlock,
 }) {
+  const [type, setType] = useState(() => ymap.get('type'));
+  const [, setLevel] = useState(() => ymap.get('level'));
+  const [slashQuery, setSlashQuery] = useState(null);
+
+  useEffect(() => {
+    setType(ymap.get('type'));
+    setLevel(ymap.get('level'));
+    const onMapChange = () => {
+      setType(ymap.get('type'));
+      setLevel(ymap.get('level'));
+    };
+    ymap.observe(onMapChange);
+    return () => ymap.unobserve(onMapChange);
+  }, [ymap]);
+
+  useEffect(() => {
+    const ytext = ymap.get('content');
+    if (!ytext) return undefined;
+    const syncSlash = () => {
+      const val = ytext.toString();
+      if (val.startsWith('/') && !val.includes('\n')) {
+        setSlashQuery(val.slice(1).toLowerCase());
+      } else {
+        setSlashQuery(null);
+      }
+    };
+    syncSlash();
+    ytext.observe(syncSlash);
+    return () => ytext.unobserve(syncSlash);
+  }, [ymap]);
+
+  const slashOptions = useMemo(() => {
+    if (slashQuery === null) return [];
+    return BLOCK_TYPE_OPTIONS.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(slashQuery) ||
+        opt.slash.includes(slashQuery),
+    );
+  }, [slashQuery]);
+
   const View = BLOCKS[type] || ParagraphBlock;
   const locked = Boolean(lock);
 
@@ -54,6 +95,25 @@ const BlockItem = memo(function BlockItem({
   const handleMoveDown = useCallback(() => {
     if (!locked && index < totalCount - 1) onMove?.(index, index + 1);
   }, [locked, onMove, index, totalCount]);
+
+  const handleSelectSlash = useCallback(
+    (opt) => {
+      const ytext = ymap.get('content');
+      if (ytext && ymap.doc) {
+        ymap.doc.transact(() => {
+          const text = ytext.toString();
+          if (text.startsWith('/')) {
+            ytext.delete(0, text.length);
+          }
+          onChangeType?.(id, opt.type, opt.attrs);
+        });
+      } else {
+        onChangeType?.(id, opt.type, opt.attrs);
+      }
+      setSlashQuery(null);
+    },
+    [ymap, id, onChangeType],
+  );
 
   return (
     <div
@@ -102,24 +162,51 @@ const BlockItem = memo(function BlockItem({
         onEnter={handleEnter}
         onDelete={handleDelete}
       />
+      {isSelfEditing && slashQuery !== null && slashOptions.length > 0 ? (
+        <div className="slash-menu" role="listbox" aria-label="Change block type">
+          {slashOptions.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              role="option"
+              className="slash-item"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleSelectSlash(opt);
+              }}
+            >
+              <span className="slash-badge">{opt.shortLabel}</span>
+              <span>{opt.label}</span>
+              <span className="slash-cmd">/{opt.slash}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 });
 
-export function BlockList({ yarray, onRemove, onMove, onInsert, lockedByBlock = new Map(), onEditingBlock, selfEditingBlockId }) {
+export function BlockList({
+  yarray,
+  onRemove,
+  onMove,
+  onInsert,
+  onChangeType,
+  lockedByBlock = new Map(),
+  onEditingBlock,
+  selfEditingBlockId,
+}) {
   const items = useYArray(yarray);
 
   return (
     <div className="blocks">
       {items.map((ymap, index) => {
-        const type = ymap.get('type');
         const id = ymap.get('id');
         return (
           <BlockItem
             key={id}
             ymap={ymap}
             id={id}
-            type={type}
             index={index}
             totalCount={items.length}
             lock={lockedByBlock.get(id)}
@@ -127,6 +214,7 @@ export function BlockList({ yarray, onRemove, onMove, onInsert, lockedByBlock = 
             onRemove={onRemove}
             onMove={onMove}
             onInsert={onInsert}
+            onChangeType={onChangeType}
             onEditingBlock={onEditingBlock}
           />
         );
