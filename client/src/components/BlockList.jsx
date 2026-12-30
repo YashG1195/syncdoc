@@ -1,4 +1,19 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { CodeBlock } from './blocks/CodeBlock.jsx';
 import { HeadingBlock } from './blocks/HeadingBlock.jsx';
 import { ListBlock } from './blocks/ListBlock.jsx';
@@ -69,6 +84,24 @@ const BlockItem = memo(function BlockItem({
   const View = BLOCKS[type] || ParagraphBlock;
   const locked = Boolean(lock);
 
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id, disabled: locked });
+
+  const blockStyle = useMemo(
+    () => ({
+      ...(locked && lock.color ? { '--lock-color': lock.color } : {}),
+      transform: CSS.Transform.toString(transform),
+      transition,
+    }),
+    [locked, lock?.color, transform, transition],
+  );
+
   const handleFocus = useCallback(() => {
     onEditingBlock?.(id);
   }, [onEditingBlock, id]);
@@ -117,9 +150,10 @@ const BlockItem = memo(function BlockItem({
 
   return (
     <div
-      className={`block${locked ? ' block-locked' : ''}`}
+      ref={setNodeRef}
+      className={`block${locked ? ' block-locked' : ''}${isDragging ? ' block-dragging' : ''}`}
       data-type={type}
-      style={locked && lock.color ? { '--lock-color': lock.color } : undefined}
+      style={blockStyle}
     >
       {locked ? (
         <span className="editing-label" style={lock.color ? { backgroundColor: lock.color } : undefined}>
@@ -127,6 +161,16 @@ const BlockItem = memo(function BlockItem({
         </span>
       ) : null}
       <div className="block-actions">
+        <button
+          type="button"
+          className="block-action block-drag"
+          aria-label="Drag to reorder"
+          disabled={locked}
+          {...attributes}
+          {...listeners}
+        >
+          ⋮⋮
+        </button>
         <button
           type="button"
           className="block-action"
@@ -197,28 +241,51 @@ export function BlockList({
   selfEditingBlockId,
 }) {
   const items = useYArray(yarray);
+  const blockIds = useMemo(() => items.map((ymap) => ymap.get('id')), [items]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const handleDragEnd = useCallback(
+    (event) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+      const oldIndex = blockIds.indexOf(active.id);
+      const newIndex = blockIds.indexOf(over.id);
+      if (oldIndex !== -1 && newIndex !== -1) {
+        onMove?.(oldIndex, newIndex);
+      }
+    },
+    [blockIds, onMove],
+  );
 
   return (
-    <div className="blocks">
-      {items.map((ymap, index) => {
-        const id = ymap.get('id');
-        return (
-          <BlockItem
-            key={id}
-            ymap={ymap}
-            id={id}
-            index={index}
-            totalCount={items.length}
-            lock={lockedByBlock.get(id)}
-            isSelfEditing={selfEditingBlockId === id}
-            onRemove={onRemove}
-            onMove={onMove}
-            onInsert={onInsert}
-            onChangeType={onChangeType}
-            onEditingBlock={onEditingBlock}
-          />
-        );
-      })}
-    </div>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <SortableContext items={blockIds} strategy={verticalListSortingStrategy}>
+        <div className="blocks">
+          {items.map((ymap, index) => {
+            const id = ymap.get('id');
+            return (
+              <BlockItem
+                key={id}
+                ymap={ymap}
+                id={id}
+                index={index}
+                totalCount={items.length}
+                lock={lockedByBlock.get(id)}
+                isSelfEditing={selfEditingBlockId === id}
+                onRemove={onRemove}
+                onMove={onMove}
+                onInsert={onInsert}
+                onChangeType={onChangeType}
+                onEditingBlock={onEditingBlock}
+              />
+            );
+          })}
+        </div>
+      </SortableContext>
+    </DndContext>
   );
 }

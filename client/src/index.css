@@ -188,10 +188,25 @@ textarea {
 
 .block {
   position: relative;
-  padding: 0.35rem 0.5rem 0.35rem 3.4rem;
+  padding: 0.35rem 0.5rem 0.35rem 4.6rem;
   border-radius: 8px;
   border: 2px solid transparent;
   transition: border-color 120ms ease;
+}
+
+.block-dragging {
+  opacity: 0.72;
+  background: #f5efe2;
+  z-index: 10;
+}
+
+.block-drag {
+  cursor: grab;
+  letter-spacing: -0.15em;
+}
+
+.block-drag:active {
+  cursor: grabbing;
 }
 
 .block-locked {
