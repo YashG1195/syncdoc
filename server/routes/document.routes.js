@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createDocument,
   deleteDocument,
+  exportDocument,
   getDocument,
   listDocuments,
   updateDocument,
@@ -13,6 +14,7 @@ const router = Router();
 router.use(requireAuth);
 router.get('/', listDocuments);
 router.post('/', createDocument);
+router.get('/:id/export', exportDocument);
 router.get('/:id', getDocument);
 router.patch('/:id', updateDocument);
 router.delete('/:id', deleteDocument);

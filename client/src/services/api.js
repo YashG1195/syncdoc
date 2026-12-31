@@ -37,4 +37,12 @@ api.interceptors.response.use(
   },
 );
 
+export async function exportDocument(id, format) {
+  const response = await api.get(`/documents/${id}/export`, {
+    params: { format },
+    responseType: 'blob',
+  });
+  return response;
+}
+
 export default api;

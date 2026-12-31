@@ -224,4 +224,71 @@ describe('document routes', () => {
     expect(response.body.data.ok).toBe(true);
     expect(document.deleteOne).toHaveBeenCalled();
   });
+
+  test('forbids exporting a document the caller cannot access', async () => {
+    mockUserFindById.mockResolvedValue(makeUser());
+    mockFindDocument({ owner: '64b000000000000000000099', collaborators: [] });
+    const response = await authenticated('get', '/api/documents/doc-private/export')
+      .query({ format: 'md' });
+    expect(response.status).toBe(403);
+  });
+
+  test('rejects unsupported export formats with 400', async () => {
+    mockUserFindById.mockResolvedValue(makeUser());
+    const response = await authenticated('get', '/api/documents/doc-1/export')
+      .query({ format: 'docx' });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/format must be one of/);
+  });
+
+  test('exports accessible document in json, md, html, and pdf formats with proper headers', async () => {
+    const document = {
+      owner: USER_ID,
+      collaborators: [],
+      title: 'My Export Doc',
+      root: {
+        id: '00000000-0000-4000-8000-000000000001',
+        type: 'list',
+        content: '',
+        attrs: { documentRoot: true },
+        children: [
+          {
+            id: '00000000-0000-4000-8000-000000000002',
+            type: 'heading',
+            content: 'Hello',
+            attrs: { level: 1 },
+            children: [],
+          },
+        ],
+      },
+    };
+    mockUserFindById.mockResolvedValue(makeUser());
+
+    mockFindDocument(document);
+    const jsonRes = await authenticated('get', '/api/documents/doc-1/export').query({ format: 'json' });
+    expect(jsonRes.status).toBe(200);
+    expect(jsonRes.headers['content-type']).toMatch(/application\/json/);
+    expect(jsonRes.headers['content-disposition']).toBe('attachment; filename="My-Export-Doc.json"');
+
+    mockFindDocument(document);
+    const mdRes = await authenticated('get', '/api/documents/doc-1/export').query({ format: 'md' });
+    expect(mdRes.status).toBe(200);
+    expect(mdRes.headers['content-type']).toMatch(/text\/markdown/);
+    expect(mdRes.headers['content-disposition']).toBe('attachment; filename="My-Export-Doc.md"');
+    expect(mdRes.text).toBe('# Hello');
+
+    mockFindDocument(document);
+    const htmlRes = await authenticated('get', '/api/documents/doc-1/export').query({ format: 'html' });
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers['content-type']).toMatch(/text\/html/);
+    expect(htmlRes.headers['content-disposition']).toBe('attachment; filename="My-Export-Doc.html"');
+    expect(htmlRes.text).toContain('<h1>Hello</h1>');
+
+    mockFindDocument(document);
+    const pdfRes = await authenticated('get', '/api/documents/doc-1/export').query({ format: 'pdf' });
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers['content-type']).toMatch(/application\/pdf/);
+    expect(pdfRes.headers['content-disposition']).toBe('attachment; filename="My-Export-Doc.pdf"');
+    expect(pdfRes.body.subarray(0, 4).toString('ascii')).toBe('%PDF');
+  }, 30000);
 });

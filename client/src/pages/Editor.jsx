@@ -7,7 +7,7 @@ import { Presence } from '../components/Presence.jsx';
 import { Toolbar } from '../components/Toolbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useYjsDocument } from '../hooks/useYjsDocument.js';
-import api from '../services/api.js';
+import api, { exportDocument } from '../services/api.js';
 
 function createBlock(type, content = '') {
   const map = new Y.Map();
@@ -31,6 +31,8 @@ export function Editor() {
   const peersMapRef = useRef(new Map());
   const [editingBlockId, setEditingBlockId] = useState(null);
   const [activeBlockMeta, setActiveBlockMeta] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState(null);
   const color = useMemo(() => {
     const palette = ['#8c2f0d', '#1f4d3a', '#4c5b9b', '#8a4f7d', '#98711c'];
     const seed = user?.id || user?.email || user?.name || 'guest';
@@ -229,13 +231,68 @@ export function Editor() {
     }
   }
 
+  async function handleExport(format) {
+    setExportOpen(false);
+    setExportingFormat(format);
+    setError('');
+    try {
+      const blob = await exportDocument(id, format);
+      const url = URL.createObjectURL(blob);
+      const safeName = (title || 'document')
+        .trim()
+        .replace(/[^a-z0-9._-]+/gi, '-')
+        .replace(/^-+|-+$/g, '') || 'document';
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${safeName}.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || 'Export failed');
+    } finally {
+      setExportingFormat(null);
+    }
+  }
+
   return (
     <main className="editor-page">
       <header className="editor-head">
         <Link to="/documents" className="back">
           ← Library
         </Link>
-        <Presence peers={peers} self={{ ...user, color }} />
+        <div className="editor-head-right">
+          <div className="export-dropdown">
+            <button
+              type="button"
+              className="ghost"
+              disabled={Boolean(exportingFormat)}
+              aria-expanded={exportOpen}
+              aria-haspopup="menu"
+              onClick={() => setExportOpen((v) => !v)}
+            >
+              {exportingFormat ? `Exporting ${exportingFormat.toUpperCase()}…` : 'Export ▾'}
+            </button>
+            {exportOpen ? (
+              <div className="export-menu" role="menu" aria-label="Export format">
+                <button type="button" role="menuitem" onClick={() => handleExport('pdf')}>
+                  PDF (.pdf)
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('html')}>
+                  HTML (.html)
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('md')}>
+                  Markdown (.md)
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleExport('json')}>
+                  JSON (.json)
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <Presence peers={peers} self={{ ...user, color }} />
+        </div>
       </header>
       {displayError ? <p className="error pad">{displayError}</p> : null}
       <article className="paper">

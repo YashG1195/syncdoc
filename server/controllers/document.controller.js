@@ -1,6 +1,8 @@
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { Document } from '../models/Document.js';
 import { createEmptyYDoc, encodeYDoc, yjsToAst } from '../utils/ast.js';
+import { astToMarkdown } from '../utils/astToMarkdown.js';
+import { astToPdf, buildPdfHtml } from '../utils/astToPdf.js';
 
 function canAccess(doc, userId) {
   const id = userId.toString();
@@ -109,4 +111,49 @@ export const deleteDocument = asyncHandler(async (req, res) => {
   }
   await doc.deleteOne();
   res.json({ data: { ok: true } });
+});
+
+const EXPORT_FORMATS = new Set(['pdf', 'html', 'json', 'md']);
+
+function sanitizeFilename(title) {
+  const clean = String(title || 'document')
+    .trim()
+    .replace(/[^a-z0-9._-]+/gi, '-')
+    .replace(/^-+|-+$/g, '');
+  return clean || 'document';
+}
+
+export const exportDocument = asyncHandler(async (req, res) => {
+  const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'pdf';
+  if (!EXPORT_FORMATS.has(format)) {
+    return res.status(400).json({ error: 'format must be one of: pdf, html, json, md' });
+  }
+
+  const doc = await Document.findById(req.params.id).select('-yjsState');
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+  if (!canAccess(doc, req.user._id)) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
+  const filename = `${sanitizeFilename(doc.title)}.${format}`;
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+  if (format === 'json') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    return res.send(JSON.stringify(doc.root, null, 2));
+  }
+
+  if (format === 'md') {
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    return res.send(astToMarkdown(doc.root));
+  }
+
+  if (format === 'html') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(buildPdfHtml(doc.root, { title: doc.title }));
+  }
+
+  const pdfBuffer = await astToPdf(doc.root, { title: doc.title });
+  res.setHeader('Content-Type', 'application/pdf');
+  return res.send(pdfBuffer);
 });
