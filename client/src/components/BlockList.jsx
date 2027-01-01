@@ -34,12 +34,14 @@ const BlockItem = memo(function BlockItem({
   index,
   totalCount,
   lock,
+  remoteCursors,
   isSelfEditing,
   onRemove,
   onMove,
   onInsert,
   onChangeType,
   onEditingBlock,
+  onSelectionChange,
 }) {
   const [type, setType] = useState(() => ymap.get('type'));
   const [, setLevel] = useState(() => ymap.get('level'));
@@ -129,6 +131,13 @@ const BlockItem = memo(function BlockItem({
     if (!locked && index < totalCount - 1) onMove?.(index, index + 1);
   }, [locked, onMove, index, totalCount]);
 
+  const handleSelectionChange = useCallback(
+    (selection) => {
+      onSelectionChange?.(id, selection);
+    },
+    [onSelectionChange, id],
+  );
+
   const handleSelectSlash = useCallback(
     (opt) => {
       const ytext = ymap.get('content');
@@ -205,6 +214,8 @@ const BlockItem = memo(function BlockItem({
         onBlur={handleBlur}
         onEnter={handleEnter}
         onDelete={handleDelete}
+        onSelectionChange={handleSelectionChange}
+        remoteCursors={remoteCursors}
       />
       {isSelfEditing && slashQuery !== null && slashOptions.length > 0 ? (
         <div className="slash-menu" role="listbox" aria-label="Change block type">
@@ -237,7 +248,9 @@ export function BlockList({
   onInsert,
   onChangeType,
   lockedByBlock = new Map(),
+  cursorsByBlock = new Map(),
   onEditingBlock,
+  onSelectionChange,
   selfEditingBlockId,
 }) {
   const items = useYArray(yarray);
@@ -275,12 +288,14 @@ export function BlockList({
                 index={index}
                 totalCount={items.length}
                 lock={lockedByBlock.get(id)}
+                remoteCursors={cursorsByBlock.get(id)}
                 isSelfEditing={selfEditingBlockId === id}
                 onRemove={onRemove}
                 onMove={onMove}
                 onInsert={onInsert}
                 onChangeType={onChangeType}
                 onEditingBlock={onEditingBlock}
+                onSelectionChange={onSelectionChange}
               />
             );
           })}

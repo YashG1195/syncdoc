@@ -4,6 +4,7 @@ import { astToYjs, encodeYDoc, yDocFromState, yjsToAst } from '../utils/ast.js';
 
 const rooms = new Map();
 const LOCK_TTL_MS = 10_000;
+const AWARENESS_THROTTLE_MS = 50; // max 20 updates/s per client
 
 function getOrCreateRoom(docId) {
   if (!rooms.has(docId)) {
@@ -110,6 +111,14 @@ async function persistRoom(docId) {
 async function leaveDocumentRoom(socket, docId) {
   const room = rooms.get(docId);
   if (!room) return;
+  if (socket.data?.awarenessThrottleTimer) {
+    clearTimeout(socket.data.awarenessThrottleTimer);
+    socket.data.awarenessThrottleTimer = null;
+  }
+  if (socket.data) {
+    socket.data.pendingAwarenessPayload = null;
+    socket.data.activeBlockId = null;
+  }
   socket.leave(docId);
   room.sockets.delete(socket);
   room.awareness.delete(socket.id);
@@ -137,6 +146,53 @@ async function leaveDocumentRoom(socket, docId) {
       rooms.delete(docId);
     }
   }
+}
+
+function normalizeOffset(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.floor(value));
+}
+
+function applyAwarenessUpdate(socket, payload) {
+  const activeDocId = socket.data?.docId;
+  if (!activeDocId) return;
+  const activeRoom = rooms.get(activeDocId);
+  if (!activeRoom) return;
+
+  const userId = socket.user?._id?.toString();
+  const name = socket.user?.name || 'Collaborator';
+  const color = typeof payload?.color === 'string' ? payload.color : '#8c2f0d';
+  const blockId = typeof payload?.blockId === 'string'
+    ? payload.blockId
+    : (typeof payload?.activeBlockId === 'string' ? payload.activeBlockId : null);
+  const anchorOffset = blockId ? normalizeOffset(payload?.anchorOffset) : null;
+  const focusOffset = blockId ? normalizeOffset(payload?.focusOffset) : null;
+
+  const state = {
+    clientId: socket.id,
+    userId,
+    name,
+    color,
+    blockId,
+    activeBlockId: blockId,
+    anchorOffset,
+    focusOffset,
+  };
+
+  socket.data.activeBlockId = blockId;
+  socket.data.awarenessLastSentAt = Date.now();
+  activeRoom.awareness.set(socket.id, state);
+  socket.to(activeDocId).emit('awareness:update', state);
+
+  for (const [lockedBlockId, lock] of activeRoom.locks) {
+    if (lock.clientId === socket.id && lockedBlockId !== blockId) {
+      clearTimeout(lock.timer);
+      activeRoom.locks.delete(lockedBlockId);
+      socket.to(activeDocId).emit('block-lock:update', { blockId: lockedBlockId, lock: null });
+    }
+  }
+  if (!blockId) return;
+  refreshBlockLock(socket, activeDocId, activeRoom, blockId, state);
 }
 
 export function getActiveRoomCount() {
@@ -210,29 +266,32 @@ export async function joinDocumentRoom(socket, docId) {
     });
 
     socket.on('awareness:update', (payload) => {
-      const activeDocId = socket.data?.docId;
-      if (!activeDocId) return;
-      const userId = socket.user?._id?.toString();
-      const name = socket.user?.name || 'Collaborator';
-      const color = typeof payload?.color === 'string' ? payload.color : '#8c2f0d';
-      const activeBlockId = typeof payload?.activeBlockId === 'string' ? payload.activeBlockId : null;
-      const state = { clientId: socket.id, userId, name, color, activeBlockId };
-      socket.data.activeBlockId = activeBlockId;
+      if (!socket.data?.docId) return;
+      const now = Date.now();
+      const lastSentAt = socket.data.awarenessLastSentAt || 0;
+      const elapsed = now - lastSentAt;
 
-      const activeRoom = rooms.get(activeDocId);
-      if (!activeRoom) return;
-      activeRoom.awareness.set(socket.id, state);
-      socket.to(activeDocId).emit('awareness:update', state);
-
-      for (const [blockId, lock] of activeRoom.locks) {
-        if (lock.clientId === socket.id && blockId !== activeBlockId) {
-          clearTimeout(lock.timer);
-          activeRoom.locks.delete(blockId);
-          socket.to(activeDocId).emit('block-lock:update', { blockId, lock: null });
+      if (elapsed >= AWARENESS_THROTTLE_MS) {
+        if (socket.data.awarenessThrottleTimer) {
+          clearTimeout(socket.data.awarenessThrottleTimer);
+          socket.data.awarenessThrottleTimer = null;
         }
+        socket.data.pendingAwarenessPayload = null;
+        applyAwarenessUpdate(socket, payload);
+        return;
       }
-      if (!activeBlockId) return;
-      refreshBlockLock(socket, activeDocId, activeRoom, activeBlockId, state);
+
+      socket.data.pendingAwarenessPayload = payload;
+      if (!socket.data.awarenessThrottleTimer) {
+        socket.data.awarenessThrottleTimer = setTimeout(() => {
+          socket.data.awarenessThrottleTimer = null;
+          const pending = socket.data.pendingAwarenessPayload;
+          socket.data.pendingAwarenessPayload = null;
+          if (pending && socket.connected && socket.data?.docId) {
+            applyAwarenessUpdate(socket, pending);
+          }
+        }, AWARENESS_THROTTLE_MS - elapsed);
+      }
     });
 
     socket.on('disconnect', async () => {

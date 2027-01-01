@@ -31,6 +31,7 @@ export function Editor() {
   const peersMapRef = useRef(new Map());
   const [editingBlockId, setEditingBlockId] = useState(null);
   const [activeBlockMeta, setActiveBlockMeta] = useState(null);
+  const selectionRef = useRef({ anchorOffset: 0, focusOffset: 0 });
   const [exportOpen, setExportOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState(null);
   const color = useMemo(() => {
@@ -48,24 +49,32 @@ export function Editor() {
       peersMapRef.current.clear();
       for (const peer of payload) {
         if (peer?.clientId) {
+          const blockId = peer.blockId ?? peer.activeBlockId ?? null;
           peersMapRef.current.set(peer.clientId, {
             id: peer.clientId,
             userId: peer.userId,
             name: peer.name,
             color: peer.color,
-            activeBlockId: peer.activeBlockId ?? null,
+            blockId,
+            activeBlockId: blockId,
+            anchorOffset: peer.anchorOffset ?? null,
+            focusOffset: peer.focusOffset ?? null,
           });
         }
       }
     } else if (kind === 'leave') {
       peersMapRef.current.delete(payload.clientId);
     } else if (payload?.clientId && payload?.name) {
+      const blockId = payload.blockId ?? payload.activeBlockId ?? null;
       peersMapRef.current.set(payload.clientId, {
         id: payload.clientId,
         userId: payload.userId,
         name: payload.name,
         color: payload.color,
-        activeBlockId: payload.activeBlockId ?? null,
+        blockId,
+        activeBlockId: blockId,
+        anchorOffset: payload.anchorOffset ?? null,
+        focusOffset: payload.focusOffset ?? null,
       });
     }
     setPeers([...peersMapRef.current.values()]);
@@ -102,7 +111,15 @@ export function Editor() {
 
   useEffect(() => {
     if (connected) {
-      sendAwareness({ userId: user?.id, name: user?.name, color, activeBlockId: editingBlockId });
+      sendAwareness({
+        userId: user?.id,
+        name: user?.name,
+        color,
+        blockId: editingBlockId,
+        activeBlockId: editingBlockId,
+        anchorOffset: editingBlockId ? selectionRef.current.anchorOffset : null,
+        focusOffset: editingBlockId ? selectionRef.current.focusOffset : null,
+      });
     }
   }, [connected, sendAwareness, user?.id, user?.name, color, editingBlockId]);
 
@@ -160,8 +177,11 @@ export function Editor() {
     });
   }, [ydoc, blocks]);
 
-  const updateEditingBlock = useCallback((blockId) => {
+  const updateEditingBlock = useCallback((blockId, selection) => {
     setEditingBlockId(blockId);
+    if (selection) {
+      selectionRef.current = selection;
+    }
     if (!blockId || !blocks) {
       setActiveBlockMeta(null);
     } else {
@@ -172,8 +192,47 @@ export function Editor() {
           : null,
       );
     }
-    sendAwareness({ userId: user?.id, name: user?.name, color, activeBlockId: blockId });
+    sendAwareness({
+      userId: user?.id,
+      name: user?.name,
+      color,
+      blockId,
+      activeBlockId: blockId,
+      anchorOffset: blockId ? selectionRef.current.anchorOffset : null,
+      focusOffset: blockId ? selectionRef.current.focusOffset : null,
+    });
   }, [blocks, sendAwareness, user?.id, user?.name, color]);
+
+  const updateSelection = useCallback((blockId, selection) => {
+    if (!blockId || !selection) return;
+    selectionRef.current = selection;
+    sendAwareness({
+      userId: user?.id,
+      name: user?.name,
+      color,
+      blockId,
+      activeBlockId: blockId,
+      anchorOffset: selection.anchorOffset,
+      focusOffset: selection.focusOffset,
+    });
+  }, [sendAwareness, user?.id, user?.name, color]);
+
+  const cursorsByBlock = useMemo(() => {
+    const map = new Map();
+    for (const peer of peers) {
+      const bid = peer.blockId ?? peer.activeBlockId;
+      if (!bid || typeof peer.focusOffset !== 'number') continue;
+      if (!map.has(bid)) map.set(bid, []);
+      map.get(bid).push({
+        id: peer.id,
+        name: peer.name,
+        color: peer.color,
+        anchorOffset: peer.anchorOffset ?? peer.focusOffset,
+        focusOffset: peer.focusOffset,
+      });
+    }
+    return map;
+  }, [peers]);
 
   const lockedByBlock = useMemo(() => {
     const locks = new Map();
@@ -304,7 +363,20 @@ export function Editor() {
           activeBlock={activeBlockMeta}
           onChangeBlockType={changeBlockType}
         />
-        {ydoc && blocks ? <BlockList yarray={blocks} onRemove={removeBlock} onMove={moveBlock} onInsert={addBlock} onChangeType={changeBlockType} lockedByBlock={lockedByBlock} onEditingBlock={updateEditingBlock} selfEditingBlockId={editingBlockId} /> : <p>Connecting…</p>}
+        {ydoc && blocks ? (
+          <BlockList
+            yarray={blocks}
+            onRemove={removeBlock}
+            onMove={moveBlock}
+            onInsert={addBlock}
+            onChangeType={changeBlockType}
+            lockedByBlock={lockedByBlock}
+            cursorsByBlock={cursorsByBlock}
+            onEditingBlock={updateEditingBlock}
+            onSelectionChange={updateSelection}
+            selfEditingBlockId={editingBlockId}
+          />
+        ) : <p>Connecting…</p>}
       </article>
       <DebugPanel connected={connected} deltaStats={deltaStats} onSimulateBurst={simulateRemoteBurst} />
     </main>

@@ -325,4 +325,64 @@ describe('Socket.io Yjs sync server', () => {
     const unlocked = await unlockPromise;
     expect(unlocked.lock).toBeNull();
   });
+
+  test('propagates { blockId, anchorOffset, focusOffset }, throttles to <= 20/s, and cleans up on disconnect', async () => {
+    const dbDoc = makeDoc('doc-awareness-1');
+    mockDocumentFindById.mockResolvedValue(dbDoc);
+    mockUserFindById.mockImplementation(async (id) => {
+      if (id === OWNER_ID) return makeUser(OWNER_ID, 'Priya');
+      if (id === COLLAB_ID) return makeUser(COLLAB_ID, 'Alex');
+      return null;
+    });
+
+    const ownerToken = jwt.sign({ sub: OWNER_ID }, env.jwtSecret);
+    const collabToken = jwt.sign({ sub: COLLAB_ID }, env.jwtSecret);
+    const clientA = connectClient(port, ownerToken);
+    const clientB = connectClient(port, collabToken);
+    openClients.push(clientA, clientB);
+
+    await Promise.all([
+      new Promise((resolve) => clientA.on('connect', resolve)),
+      new Promise((resolve) => clientB.on('connect', resolve)),
+    ]);
+
+    await new Promise((resolve) => clientA.emit('doc:join', { documentId: 'doc-awareness-1' }, resolve));
+    await new Promise((resolve) => clientB.emit('doc:join', { documentId: 'doc-awareness-1' }, resolve));
+
+    const received = [];
+    clientB.on('awareness:update', (state) => received.push(state));
+
+    // Burst 10 rapid awareness updates within a few milliseconds
+    for (let i = 0; i < 10; i += 1) {
+      clientA.emit('awareness:update', {
+        color: '#2b5b84',
+        blockId: 'block-42',
+        anchorOffset: i,
+        focusOffset: i + 3,
+      });
+    }
+
+    // Wait > 80ms so the leading + trailing throttled updates both arrive
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(received.length).toBeGreaterThanOrEqual(2);
+    expect(received.length).toBeLessThanOrEqual(3);
+    const latest = received[received.length - 1];
+    expect(latest).toMatchObject({
+      userId: OWNER_ID,
+      name: 'Priya',
+      color: '#2b5b84',
+      blockId: 'block-42',
+      anchorOffset: 9,
+      focusOffset: 12,
+    });
+
+    // Verify cleanup on disconnect emits awareness:leave
+    const leavePromise = new Promise((resolve) => {
+      clientB.on('awareness:leave', resolve);
+    });
+    clientA.disconnect();
+    const left = await leavePromise;
+    expect(left.clientId).toBeTruthy();
+  });
 });

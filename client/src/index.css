@@ -756,3 +756,49 @@ textarea {
 .export-menu button:hover {
   background: #efe6d4;
 }
+
+.block-input-wrap {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+.block-input-wrap > .block-input {
+  position: relative;
+  z-index: 1;
+}
+
+.remote-cursors-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+.remote-selection {
+  position: absolute;
+  opacity: 0.22;
+  border-radius: 2px;
+}
+
+.remote-caret {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+}
+
+.remote-caret-flag {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: translateY(-2px);
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px 4px 4px 0;
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
