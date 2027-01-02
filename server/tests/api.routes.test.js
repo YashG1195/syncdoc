@@ -168,6 +168,32 @@ describe('document routes', () => {
     }));
   });
 
+  test('imports Markdown via POST /api/documents/import and converts it to AST + Yjs state', async () => {
+    mockUserFindById.mockResolvedValue(makeUser());
+    mockDocumentCreate.mockImplementation(async (payload) => ({
+      toJSON: () => ({ id: 'doc-imported', title: payload.title, root: payload.root }),
+    }));
+
+    const response = await authenticated('post', '/api/documents/import')
+      .send({ markdown: '# Imported Spec\n\nHello from Markdown.' });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.document.title).toBe('Imported Spec');
+    expect(response.body.data.document.root.children.map((b) => b.type)).toEqual(['heading', 'paragraph']);
+    expect(mockDocumentCreate).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Imported Spec',
+      yjsState: expect.any(Buffer),
+      root: expect.objectContaining({ attrs: { documentRoot: true } }),
+    }));
+  });
+
+  test('rejects POST /api/documents/import when markdown is missing', async () => {
+    mockUserFindById.mockResolvedValue(makeUser());
+    const response = await authenticated('post', '/api/documents/import').send({ title: 'Empty' });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/markdown is required/);
+  });
+
   test('returns an accessible document by ID', async () => {
     const document = {
       owner: USER_ID,

@@ -1,8 +1,9 @@
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { Document } from '../models/Document.js';
-import { createEmptyYDoc, encodeYDoc, yjsToAst } from '../utils/ast.js';
+import { astToYjs, createEmptyYDoc, encodeYDoc, yjsToAst } from '../utils/ast.js';
 import { astToMarkdown } from '../utils/astToMarkdown.js';
 import { astToPdf, buildPdfHtml } from '../utils/astToPdf.js';
+import { markdownToAst } from '../utils/markdownToAst.js';
 
 function canAccess(doc, userId) {
   const id = userId.toString();
@@ -77,6 +78,32 @@ export const createDocument = asyncHandler(async (req, res) => {
     yjsState: encodeYDoc(ydoc),
   });
   ydoc.destroy();
+  res.status(201).json({ data: { document: doc.toJSON() } });
+});
+
+export const importDocument = asyncHandler(async (req, res) => {
+  const { markdown, title } = req.body ?? {};
+  if (typeof markdown !== 'string' || !markdown.trim()) {
+    return res.status(400).json({ error: 'markdown is required and must be a non-empty string' });
+  }
+
+  const root = markdownToAst(markdown);
+  const firstHeading = root.children?.find((b) => b.type === 'heading' && b.content?.trim());
+  const resolvedTitle = (typeof title === 'string' && title.trim())
+    ? title.trim()
+    : (firstHeading?.content.trim() || 'Imported Document');
+
+  const ydoc = astToYjs(root);
+  const yjsState = encodeYDoc(ydoc);
+  ydoc.destroy();
+
+  const doc = await Document.create({
+    title: resolvedTitle,
+    owner: req.user._id,
+    root,
+    yjsState,
+  });
+
   res.status(201).json({ data: { document: doc.toJSON() } });
 });
 

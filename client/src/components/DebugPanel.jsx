@@ -11,7 +11,7 @@ function formatTime(ts) {
   });
 }
 
-export function DebugPanel({ connected, deltaStats, onSimulateBurst }) {
+export function DebugPanel({ connected, deltaStats, onSimulateBurst, profilerCounts }) {
   const [open, setOpen] = useState(true);
 
   return (
@@ -51,6 +51,16 @@ export function DebugPanel({ connected, deltaStats, onSimulateBurst }) {
             <dt>Last update</dt>
             <dd data-testid="delta-last-time">{formatTime(deltaStats.lastUpdatedAt)}</dd>
           </div>
+          {profilerCounts ? (
+            <div>
+              <dt>Block renders (Profiler)</dt>
+              <dd data-testid="profiler-summary">
+                {Object.entries(profilerCounts)
+                  .map(([k, v]) => `${k.replace('block:', '').slice(0, 6)}:${v}`)
+                  .join(' · ') || '—'}
+              </dd>
+            </div>
+          ) : null}
         </dl>
       ) : null}
     </aside>

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Profiler, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DndContext,
   KeyboardSensor,
@@ -63,11 +63,10 @@ const BlockItem = memo(function BlockItem({
     if (!ytext) return undefined;
     const syncSlash = () => {
       const val = ytext.toString();
-      if (val.startsWith('/') && !val.includes('\n')) {
-        setSlashQuery(val.slice(1).toLowerCase());
-      } else {
-        setSlashQuery(null);
-      }
+      const next = val.startsWith('/') && !val.includes('\n')
+        ? val.slice(1).toLowerCase()
+        : null;
+      setSlashQuery((prev) => (prev === next ? prev : next));
     };
     syncSlash();
     ytext.observe(syncSlash);
@@ -241,7 +240,7 @@ const BlockItem = memo(function BlockItem({
   );
 });
 
-export function BlockList({
+export const BlockList = memo(function BlockList({
   yarray,
   onRemove,
   onMove,
@@ -251,6 +250,7 @@ export function BlockList({
   cursorsByBlock = new Map(),
   onEditingBlock,
   onSelectionChange,
+  onBlockProfile,
   selfEditingBlockId,
 }) {
   const items = useYArray(yarray);
@@ -274,13 +274,20 @@ export function BlockList({
     [blockIds, onMove],
   );
 
+  const handleRender = useCallback(
+    (profilerId, phase, actualDuration) => {
+      onBlockProfile?.(profilerId, phase, actualDuration);
+    },
+    [onBlockProfile],
+  );
+
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <SortableContext items={blockIds} strategy={verticalListSortingStrategy}>
         <div className="blocks">
           {items.map((ymap, index) => {
             const id = ymap.get('id');
-            return (
+            const node = (
               <BlockItem
                 key={id}
                 ymap={ymap}
@@ -298,9 +305,16 @@ export function BlockList({
                 onSelectionChange={onSelectionChange}
               />
             );
+            return onBlockProfile ? (
+              <Profiler key={id} id={`block:${id}`} onRender={handleRender}>
+                {node}
+              </Profiler>
+            ) : (
+              node
+            );
           })}
         </div>
       </SortableContext>
     </DndContext>
   );
-}
+});

@@ -34,6 +34,10 @@ export function Editor() {
   const selectionRef = useRef({ anchorOffset: 0, focusOffset: 0 });
   const [exportOpen, setExportOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState(null);
+  const profilerCountsRef = useRef({});
+  const handleBlockProfile = useCallback((profilerId) => {
+    profilerCountsRef.current[profilerId] = (profilerCountsRef.current[profilerId] || 0) + 1;
+  }, []);
   const color = useMemo(() => {
     const palette = ['#8c2f0d', '#1f4d3a', '#4c5b9b', '#8a4f7d', '#98711c'];
     const seed = user?.id || user?.email || user?.name || 'guest';
@@ -374,11 +378,17 @@ export function Editor() {
             cursorsByBlock={cursorsByBlock}
             onEditingBlock={updateEditingBlock}
             onSelectionChange={updateSelection}
+            onBlockProfile={handleBlockProfile}
             selfEditingBlockId={editingBlockId}
           />
         ) : <p>Connecting…</p>}
       </article>
-      <DebugPanel connected={connected} deltaStats={deltaStats} onSimulateBurst={simulateRemoteBurst} />
+      <DebugPanel
+        connected={connected}
+        deltaStats={deltaStats}
+        onSimulateBurst={simulateRemoteBurst}
+        profilerCounts={profilerCountsRef.current}
+      />
     </main>
   );
 }
